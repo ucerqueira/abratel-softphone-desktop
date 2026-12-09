@@ -96,20 +96,25 @@ jobs:
       - name: Ferramentas
         run: |
           # Strawberry Perl traz gcc e bibliotecas proprias que o CMake acaba achando: fora do PATH
-          # e o Git traz sh/perl/link.exe proprios (o sh dele poe o link.exe GNU na frente - run 3); fica so o Git\cmd. O MSYS2 vai para o FIM (o link.exe tem de ser o do MSVC),
+          # e o Git traz sh/perl/link.exe proprios (o sh dele poe o link.exe GNU na frente - run 3); fica so o Git\cmd. O MSYS2 vai DEPOIS do MSVC (o link.exe tem de ser o do MSVC),
           # na ordem do README: mingw64\bin, msys64, msys64\usr\bin.
           $p = ($env:PATH -split ';' | Where-Object { $_ -and ($_ -notmatch 'Strawberry|\\Git\\usr\\bin|\\Git\\bin|\\Git\\mingw64|msys64') }) -join ';'
-          $p = "$p;C:\msys64\mingw64\bin;C:\msys64;C:\msys64\usr\bin"
+          # ...mas ANTES do C:\Windows\System32, senao "bash" vira o do WSL (run 4, libvpx).
+          $parts = [System.Collections.Generic.List[string]]($p -split ';')
+          $i = $parts.FindIndex([Predicate[string]]{ param($e) $e -match '^C:\\Windows(\\|$)' })
+          if ($i -lt 0) { $i = $parts.Count }
+          $parts.InsertRange($i, [string[]]@('C:\msys64\mingw64\bin','C:\msys64','C:\msys64\usr\bin'))
+          $p = $parts -join ';'
           Add-Content $env:GITHUB_ENV "PATH=$p"
           $env:PATH = $p
-          foreach ($t in 'cl','link','cmake','ninja','python','git','7z','makensis','sccache','sh','perl','doxygen','nasm','yasm','windeployqt') {
+          foreach ($t in 'cl','link','cmake','ninja','python','git','7z','makensis','sccache','sh','bash','make','perl','doxygen','nasm','yasm','windeployqt') {
             $c = Get-Command $t -ErrorAction SilentlyContinue | Select-Object -First 1
             "{0,-12} {1}" -f $t, $(if ($c) { $c.Source } else { '(nao encontrado)' })
           }
           cmake --version
           "QT_ROOT_DIR=$env:QT_ROOT_DIR"
           if ((Get-Command link).Source -notmatch 'Microsoft Visual Studio') { throw "link.exe nao e o do MSVC" }
-          if ((Get-Command sh).Source -notmatch 'msys64') { throw "sh nao e o do MSYS2" }
+          foreach ($t in 'sh','bash','make') { if ((Get-Command $t).Source -notmatch 'msys64') { throw "$t nao e o do MSYS2" } }
           foreach ($t in 'doxygen','nasm','yasm','perl','sh','makensis') { if (-not (Get-Command $t -ErrorAction SilentlyContinue)) { throw "$t nao encontrado" } }
 
       - name: Configure
