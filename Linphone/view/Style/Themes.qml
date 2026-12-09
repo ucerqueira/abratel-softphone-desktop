@@ -4,6 +4,14 @@ import QtQuick
 QtObject {
     property var themes: {
         return {
+            "abratel": {
+                "main100": "#DCE7F7",
+                "main200": "#B9CDEB",
+                "main300": "#8FAEDD",
+                "main500": "#2C5AA0",
+                "main600": "#234A85",
+                "main700": "#1B3A69"
+            },
             "orange": {
                 "main100": "#FFEACB",
                 "main200": "#FFD098",

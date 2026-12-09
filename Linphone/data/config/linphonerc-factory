@@ -14,6 +14,10 @@ username_regex=^[a-z0-9+_.\-]*$
 lime_update_threshold=86400
 
 [misc]
+# Abratel: provisioning links from the portal are one-time, never fetch them again once applied
+transient_provisioning=1
+# Abratel: no update check against linphone.org
+version_check_url_root=
 aggregate_imdn=1
 enable_basic_to_client_group_chat_room_migration=0
 enable_simple_group_chat_message_state=0
@@ -40,11 +44,20 @@ use_cpim=1
 zrtp_key_agreements_suites=MS_ZRTP_KEY_AGREEMENT_K255_MLK512,MS_ZRTP_KEY_AGREEMENT_K255_KYB512
 
 [sound]
-#remove this property for any application that is not Linphone public version itself
-ec_calibrator_cool_tones=1
 ec_filter=MSWebRTCAEC
 
 [ui]
+# Abratel: no linphone.org account creation; first screen is the SIP form already pointing at the Abratel PBX (TCP)
+assistant_hide_create_account=1
+assistant_go_directly_to_third_party_sip_account_login=1
+assistant_third_party_sip_account_domain=pbx.abratel.com.br
+assistant_third_party_sip_account_transport=TCP
+# Abratel: no chat nor meetings (not available on the PABX), no account technical screen
+disable_chat_feature=1
+disable_meetings_feature=1
+hide_account_settings=1
+# Abratel: brand colour (theme "abratel" in view/Style/Themes.qml)
+theme_main_color=abratel
 assistant_supports_phone_numbers/readonly=0
 use_qrcode=0
 
