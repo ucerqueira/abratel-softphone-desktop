@@ -40,13 +40,18 @@ jobs:
           git -C external/linphone-sdk describe
           Get-PSDrive -PSProvider FileSystem | Format-Table Name, @{n='FreeGB';e={[math]::Round($_.Free/1GB,1)}}
 
-      # Ordem do PATH pedida pelo README (mingw64\bin, msys64, msys64\usr\bin); o que vem depois entra na frente.
-      - name: MSYS2 no PATH
+      # O ENABLE_WINDOWS_TOOLS_CHECK do SDK nao instala nada no runner (run 1): instala-se aqui a mesma lista.
+      - name: MSYS2 (ferramentas que o SDK pede)
+        env:
+          MSYSTEM: MINGW64
+          CHERE_INVOKING: '1'
         run: |
           if (-not (Test-Path C:\msys64\msys2_shell.cmd)) { throw "MSYS2 nao esta em C:\msys64" }
-          Add-Content $env:GITHUB_PATH 'C:\msys64\usr\bin'
-          Add-Content $env:GITHUB_PATH 'C:\msys64'
-          Add-Content $env:GITHUB_PATH 'C:\msys64\mingw64\bin'
+          C:\msys64\usr\bin\bash.exe -lc "pacman -Sy --noconfirm --needed base-devel mingw-w64-x86_64-toolchain mingw-w64-x86_64-python make perl mingw-w64-x86_64-yasm bzip2 nasm mingw-w64-x86_64-doxygen gawk sed mingw-w64-x86_64-libsystre mingw-w64-x86_64-meson mingw-w64-x86_64-ninja intltool"
+          if ($LASTEXITCODE -ne 0) { throw "pacman falhou ($LASTEXITCODE)" }
+          foreach ($f in 'C:\msys64\mingw64\bin\doxygen.exe','C:\msys64\mingw64\bin\yasm.exe','C:\msys64\usr\bin\nasm.exe','C:\msys64\usr\bin\perl.exe','C:\msys64\mingw64\bin\gcc.exe') {
+            if (-not (Test-Path $f)) { throw "faltou $f" }
+          }
 
       - uses: actions/setup-python@v5
         with:
@@ -84,15 +89,19 @@ jobs:
       - name: Ferramentas
         run: |
           # Strawberry Perl traz gcc e bibliotecas proprias que o CMake acaba achando: fora do PATH
-          $p = ($env:PATH -split ';' | Where-Object { $_ -and ($_ -notmatch 'Strawberry') }) -join ';'
+          # e o usr\bin do Git tem perl/sh num caminho com espaco. O MSYS2 vai para o FIM (o link.exe tem de ser o do MSVC),
+          # na ordem do README: mingw64\bin, msys64, msys64\usr\bin.
+          $p = ($env:PATH -split ';' | Where-Object { $_ -and ($_ -notmatch 'Strawberry|\\Git\\usr\\bin|\\Git\\mingw64|msys64') }) -join ';'
+          $p = "$p;C:\msys64\mingw64\bin;C:\msys64;C:\msys64\usr\bin"
           Add-Content $env:GITHUB_ENV "PATH=$p"
           $env:PATH = $p
-          foreach ($t in 'cl','link','cmake','ninja','python','git','7z','makensis','sccache','sh','perl','windeployqt') {
+          foreach ($t in 'cl','link','cmake','ninja','python','git','7z','makensis','sccache','sh','perl','doxygen','nasm','yasm','windeployqt') {
             $c = Get-Command $t -ErrorAction SilentlyContinue | Select-Object -First 1
             "{0,-12} {1}" -f $t, $(if ($c) { $c.Source } else { '(nao encontrado)' })
           }
           cmake --version
           "QT_ROOT_DIR=$env:QT_ROOT_DIR"
+          if ((Get-Command link).Source -notmatch 'Microsoft Visual Studio') { throw "link.exe nao e o do MSVC" }
 
       - name: Configure
         run: |
@@ -116,7 +125,7 @@ jobs:
             "-DLINPHONEAPP_VERSION=$env:APP_VERSION" `
             "-DLINPHONEAPP_APPLICATION_NAME=Abratel Softphone" `
             -DLINPHONEAPP_EXECUTABLE_NAME=abratel-softphone `
-            -DENABLE_WINDOWS_TOOLS_CHECK=ON `
+            -DENABLE_WINDOWS_TOOLS_CHECK=OFF `
             -DENABLE_APP_PACKAGING=ON `
             -DENABLE_WINDOWS_MSI=OFF `
             -DENABLE_CRASH_HANDLER=OFF `
