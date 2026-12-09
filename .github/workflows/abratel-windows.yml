@@ -1,0 +1,178 @@
+name: abratel-softphone-windows
+
+# Abratel Softphone (white-label do Linphone Desktop) - instalador Windows x64, sem assinatura.
+# Tudo compila aqui (SDK do Linphone a partir do fonte + app Qt); nada e publicado, so artifact.
+on:
+  push:
+    branches: [abratel]
+    paths-ignore: ['**.md']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: abratel-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  APP_VERSION: '6.2.5'
+  QT_VERSION: '6.10.1'
+  BUILD_TYPE: Release
+  SCCACHE_DIR: 'C:\sccache'
+  SCCACHE_CACHE_SIZE: 6G
+  SCCACHE_IDLE_TIMEOUT: '0'
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 350
+    steps:
+      - name: Git (caminhos longos)
+        run: git config --system core.longpaths true
+
+      - uses: actions/checkout@v4
+
+      - name: Submodulo linphone-sdk (historico sem blobs, para o git describe funcionar)
+        run: |
+          git submodule update --init --recursive --filter=blob:none --jobs 4 external/linphone-sdk
+          if ($LASTEXITCODE -ne 0) { throw "submodule update falhou" }
+          git -C external/linphone-sdk describe
+          Get-PSDrive -PSProvider FileSystem | Format-Table Name, @{n='FreeGB';e={[math]::Round($_.Free/1GB,1)}}
+
+      # Ordem do PATH pedida pelo README (mingw64\bin, msys64, msys64\usr\bin); o que vem depois entra na frente.
+      - name: MSYS2 no PATH
+        run: |
+          if (-not (Test-Path C:\msys64\msys2_shell.cmd)) { throw "MSYS2 nao esta em C:\msys64" }
+          Add-Content $env:GITHUB_PATH 'C:\msys64\usr\bin'
+          Add-Content $env:GITHUB_PATH 'C:\msys64'
+          Add-Content $env:GITHUB_PATH 'C:\msys64\mingw64\bin'
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: CMake 3.31 + Ninja + modulos Python do gerador de wrappers
+        run: |
+          python -m pip install --disable-pip-version-check cmake==3.31.6 ninja==1.11.1.1 pystache six
+          python -c "import pystache, six; print('pystache/six ok')"
+
+      - name: Qt ${{ env.QT_VERSION }} (MSVC 2022 x64)
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          host: windows
+          target: desktop
+          arch: win64_msvc2022_64
+          modules: qtnetworkauth qtshadertools
+          cache: true
+          setup-python: false
+
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - uses: mozilla-actions/sccache-action@v0.0.9
+
+      - name: Cache do sccache
+        uses: actions/cache/restore@v4
+        with:
+          path: C:\sccache
+          key: sccache-win-${{ env.BUILD_TYPE }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: sccache-win-${{ env.BUILD_TYPE }}-
+
+      - name: Ferramentas
+        run: |
+          # Strawberry Perl traz gcc e bibliotecas proprias que o CMake acaba achando: fora do PATH
+          $p = ($env:PATH -split ';' | Where-Object { $_ -and ($_ -notmatch 'Strawberry') }) -join ';'
+          Add-Content $env:GITHUB_ENV "PATH=$p"
+          $env:PATH = $p
+          foreach ($t in 'cl','link','cmake','ninja','python','git','7z','makensis','sccache','sh','perl','windeployqt') {
+            $c = Get-Command $t -ErrorAction SilentlyContinue | Select-Object -First 1
+            "{0,-12} {1}" -f $t, $(if ($c) { $c.Source } else { '(nao encontrado)' })
+          }
+          cmake --version
+          "QT_ROOT_DIR=$env:QT_ROOT_DIR"
+
+      - name: Configure
+        run: |
+          $root = (Get-Item $env:GITHUB_WORKSPACE).PSDrive.Root
+          $build = Join-Path $root 'b'
+          Add-Content $env:GITHUB_ENV "BUILD_DIR=$build"
+          New-Item -ItemType Directory -Force $build | Out-Null
+          $qt = $env:QT_ROOT_DIR -replace '\\','/'
+          $jobs = [Environment]::ProcessorCount
+          $py = $env:pythonLocation -replace '\\','/'
+          $ErrorActionPreference = 'Continue'
+          sccache --start-server
+          cmake -S . -B $build -G Ninja `
+            "-DPython3_ROOT_DIR=$py" -DPython3_FIND_REGISTRY=NEVER -DPython3_FIND_STRATEGY=LOCATION `
+            "-DCMAKE_BUILD_TYPE=$env:BUILD_TYPE" `
+            "-DCMAKE_PREFIX_PATH=$qt" `
+            -DCMAKE_C_COMPILER=cl.exe -DCMAKE_CXX_COMPILER=cl.exe -DCMAKE_RC_COMPILER=rc.exe `
+            -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache `
+            "-DCMAKE_BUILD_PARALLEL_LEVEL=$jobs" `
+            -DLINPHONESDK_PLATFORM=Desktop `
+            "-DLINPHONEAPP_VERSION=$env:APP_VERSION" `
+            "-DLINPHONEAPP_APPLICATION_NAME=Abratel Softphone" `
+            -DLINPHONEAPP_EXECUTABLE_NAME=abratel-softphone `
+            -DENABLE_WINDOWS_TOOLS_CHECK=ON `
+            -DENABLE_APP_PACKAGING=ON `
+            -DENABLE_WINDOWS_MSI=OFF `
+            -DENABLE_CRASH_HANDLER=OFF `
+            -DENABLE_G729=ON 2>&1 | Tee-Object -FilePath "$build\configure.log"
+          if ($LASTEXITCODE -ne 0) { Write-Host "::error::configure falhou ($LASTEXITCODE)"; exit 1 }
+
+      - name: Build + instalador (NSIS)
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $jobs = [Environment]::ProcessorCount
+          cmd /c "cmake --build %BUILD_DIR% --target install --config %BUILD_TYPE% --parallel $jobs 2>&1" | Tee-Object -FilePath "$env:BUILD_DIR\build.log"
+          if ($LASTEXITCODE -ne 0) { Write-Host "::error::build falhou ($LASTEXITCODE)"; exit 1 }
+
+      - name: Resultado
+        if: always()
+        run: |
+          sccache --show-stats
+          Get-PSDrive -PSProvider FileSystem | Format-Table Name, @{n='FreeGB';e={[math]::Round($_.Free/1GB,1)}}
+          if (-not $env:BUILD_DIR) { exit 0 }
+          New-Item -ItemType Directory -Force out, logs | Out-Null
+          Copy-Item "$env:BUILD_DIR\*.log", "$env:BUILD_DIR\enabled_features.txt", "$env:BUILD_DIR\CMakeCache.txt" logs -ErrorAction SilentlyContinue
+          # o nome do pacote tem espaco ("Abratel Softphone-x.y.z-win64.exe"); o cp do packaging.cmake nao o leva para OUTPUT\Packages
+          $exe = Get-ChildItem "$env:BUILD_DIR\OUTPUT\Packages\*.exe", "$env:BUILD_DIR\*win64.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($exe) {
+            Copy-Item $exe.FullName "out\abratel-softphone-$env:APP_VERSION-win64-setup.exe"
+          }
+          $stage = Get-ChildItem "$env:BUILD_DIR\_CPack_Packages\win64\NSIS" -Directory -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($stage) {
+            7z a -tzip -mx5 "out\abratel-softphone-$env:APP_VERSION-win64-portable.zip" "$($stage.FullName)\*" | Select-Object -Last 3
+          }
+          Get-ChildItem out | ForEach-Object { "{0}  {1:N1} MB  sha256={2}" -f $_.Name, ($_.Length/1MB), (Get-FileHash $_.FullName -Algorithm SHA256).Hash }
+
+      - name: Instalador presente?
+        run: |
+          if (-not (Test-Path "out\abratel-softphone-$env:APP_VERSION-win64-setup.exe")) { throw "instalador nao foi gerado" }
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: abratel-softphone-windows
+          path: out/*
+          if-no-files-found: warn
+          retention-days: 30
+          compression-level: 0
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: logs
+          path: logs/*
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Guarda o cache do sccache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: C:\sccache
+          key: sccache-win-${{ env.BUILD_TYPE }}-${{ github.run_id }}-${{ github.run_attempt }}
