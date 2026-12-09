@@ -96,9 +96,9 @@ jobs:
       - name: Ferramentas
         run: |
           # Strawberry Perl traz gcc e bibliotecas proprias que o CMake acaba achando: fora do PATH
-          # e o usr\bin do Git tem perl/sh num caminho com espaco. O MSYS2 vai para o FIM (o link.exe tem de ser o do MSVC),
+          # e o Git traz sh/perl/link.exe proprios (o sh dele poe o link.exe GNU na frente - run 3); fica so o Git\cmd. O MSYS2 vai para o FIM (o link.exe tem de ser o do MSVC),
           # na ordem do README: mingw64\bin, msys64, msys64\usr\bin.
-          $p = ($env:PATH -split ';' | Where-Object { $_ -and ($_ -notmatch 'Strawberry|\\Git\\usr\\bin|\\Git\\mingw64|msys64') }) -join ';'
+          $p = ($env:PATH -split ';' | Where-Object { $_ -and ($_ -notmatch 'Strawberry|\\Git\\usr\\bin|\\Git\\bin|\\Git\\mingw64|msys64') }) -join ';'
           $p = "$p;C:\msys64\mingw64\bin;C:\msys64;C:\msys64\usr\bin"
           Add-Content $env:GITHUB_ENV "PATH=$p"
           $env:PATH = $p
@@ -109,6 +109,7 @@ jobs:
           cmake --version
           "QT_ROOT_DIR=$env:QT_ROOT_DIR"
           if ((Get-Command link).Source -notmatch 'Microsoft Visual Studio') { throw "link.exe nao e o do MSVC" }
+          if ((Get-Command sh).Source -notmatch 'msys64') { throw "sh nao e o do MSYS2" }
           foreach ($t in 'doxygen','nasm','yasm','perl','sh','makensis') { if (-not (Get-Command $t -ErrorAction SilentlyContinue)) { throw "$t nao encontrado" } }
 
       - name: Configure
@@ -126,7 +127,7 @@ jobs:
             "-DPython3_ROOT_DIR=$py" -DPython3_FIND_REGISTRY=NEVER -DPython3_FIND_STRATEGY=LOCATION `
             "-DCMAKE_BUILD_TYPE=$env:BUILD_TYPE" `
             "-DCMAKE_PREFIX_PATH=$qt" `
-            -DCMAKE_C_COMPILER=cl.exe -DCMAKE_CXX_COMPILER=cl.exe -DCMAKE_RC_COMPILER=rc.exe `
+            "-DCMAKE_C_COMPILER=cl.exe" "-DCMAKE_CXX_COMPILER=cl.exe" `
             -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache `
             "-DCMAKE_BUILD_PARALLEL_LEVEL=$jobs" `
             -DLINPHONESDK_PLATFORM=Desktop `
@@ -137,6 +138,7 @@ jobs:
             -DENABLE_APP_PACKAGING=ON `
             -DENABLE_WINDOWS_MSI=OFF `
             -DENABLE_CRASH_HANDLER=OFF `
+            -DENABLE_AV1=OFF `
             -DENABLE_G729=ON 2>&1 | Tee-Object -FilePath "$build\configure.log"
           if ($LASTEXITCODE -ne 0) { Write-Host "::error::configure falhou ($LASTEXITCODE)"; exit 1 }
 
