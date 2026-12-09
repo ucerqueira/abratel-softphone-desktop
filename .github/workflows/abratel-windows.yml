@@ -47,9 +47,16 @@ jobs:
           CHERE_INVOKING: '1'
         run: |
           if (-not (Test-Path C:\msys64\msys2_shell.cmd)) { throw "MSYS2 nao esta em C:\msys64" }
-          C:\msys64\usr\bin\bash.exe -lc "pacman -Sy --noconfirm --needed base-devel mingw-w64-x86_64-toolchain mingw-w64-x86_64-python make perl mingw-w64-x86_64-yasm bzip2 nasm mingw-w64-x86_64-doxygen gawk sed mingw-w64-x86_64-libsystre mingw-w64-x86_64-meson mingw-w64-x86_64-ninja intltool"
+          C:\msys64\usr\bin\bash.exe -lc "pacman -Sy --noconfirm --needed base-devel mingw-w64-x86_64-toolchain mingw-w64-x86_64-python make perl bzip2 nasm mingw-w64-x86_64-doxygen gawk sed mingw-w64-x86_64-libsystre mingw-w64-x86_64-meson mingw-w64-x86_64-ninja intltool"
           if ($LASTEXITCODE -ne 0) { throw "pacman falhou ($LASTEXITCODE)" }
-          foreach ($f in 'C:\msys64\mingw64\bin\doxygen.exe','C:\msys64\mingw64\bin\yasm.exe','C:\msys64\usr\bin\nasm.exe','C:\msys64\usr\bin\perl.exe','C:\msys64\mingw64\bin\gcc.exe') {
+          # o pacote mingw do yasm saiu do MSYS2: tenta o do msys, senao o do Chocolatey
+          C:\msys64\usr\bin\bash.exe -lc "pacman -S --noconfirm --needed yasm"
+          if ($LASTEXITCODE -ne 0) {
+            choco install yasm -y --no-progress
+            if ($LASTEXITCODE -ne 0) { throw "nao consegui instalar o yasm" }
+          }
+          $global:LASTEXITCODE = 0
+          foreach ($f in 'C:\msys64\mingw64\bin\doxygen.exe','C:\msys64\usr\bin\nasm.exe','C:\msys64\usr\bin\perl.exe','C:\msys64\mingw64\bin\gcc.exe') {
             if (-not (Test-Path $f)) { throw "faltou $f" }
           }
 
@@ -102,6 +109,7 @@ jobs:
           cmake --version
           "QT_ROOT_DIR=$env:QT_ROOT_DIR"
           if ((Get-Command link).Source -notmatch 'Microsoft Visual Studio') { throw "link.exe nao e o do MSVC" }
+          foreach ($t in 'doxygen','nasm','yasm','perl','sh','makensis') { if (-not (Get-Command $t -ErrorAction SilentlyContinue)) { throw "$t nao encontrado" } }
 
       - name: Configure
         run: |
@@ -142,7 +150,7 @@ jobs:
       - name: Resultado
         if: always()
         run: |
-          sccache --show-stats
+          if (Get-Command sccache -ErrorAction SilentlyContinue) { sccache --show-stats }
           Get-PSDrive -PSProvider FileSystem | Format-Table Name, @{n='FreeGB';e={[math]::Round($_.Free/1GB,1)}}
           if (-not $env:BUILD_DIR) { exit 0 }
           New-Item -ItemType Directory -Force out, logs | Out-Null
