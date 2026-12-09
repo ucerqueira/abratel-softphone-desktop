@@ -151,7 +151,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Continue'
           $jobs = [Environment]::ProcessorCount
-          cmd /c "cmake --build %BUILD_DIR% --target install --config %BUILD_TYPE% --parallel $jobs 2>&1" | Tee-Object -FilePath "$env:BUILD_DIR\build.log"
+          & $env:ComSpec /c "cmake --build %BUILD_DIR% --target install --config %BUILD_TYPE% --parallel $jobs 2>&1" | Tee-Object -FilePath "$env:BUILD_DIR\build.log"
           if ($LASTEXITCODE -ne 0) { Write-Host "::error::build falhou ($LASTEXITCODE)"; exit 1 }
 
       - name: Resultado
