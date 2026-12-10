@@ -71,7 +71,7 @@ endif()
 
 set(CMAKE_INSTALL_PREFIX "${APPLICATION_OUTPUT_DIR}")
 
-set(LINPHONEAPP_APPLICATION_NAME "Abratel Softphone" CACHE STRING "Application name" )
+set(LINPHONEAPP_APPLICATION_NAME "Abratel Phone" CACHE STRING "Application name" )
 set(LINPHONEAPP_EXECUTABLE_NAME "abratel-softphone" CACHE STRING "Executable name" )
 
 # Include application_info.cmake here as the LINPHONEAPP_APPLICATION_NAME variable must be known as it is set to the APPLICATION_NAME variable.

@@ -1,6 +1,6 @@
-name: abratel-softphone-windows
+name: abratel-phone-windows
 
-# Abratel Softphone (white-label do Linphone Desktop) - instalador Windows x64, sem assinatura.
+# Abratel Phone (white-label do Linphone Desktop) - instalador Windows x64, sem assinatura.
 # Tudo compila aqui (SDK do Linphone a partir do fonte + app Qt); nada e publicado, so artifact.
 on:
   push:
@@ -138,7 +138,7 @@ jobs:
             "-DCMAKE_BUILD_PARALLEL_LEVEL=$jobs" `
             -DLINPHONESDK_PLATFORM=Desktop `
             "-DLINPHONEAPP_VERSION=$env:APP_VERSION" `
-            "-DLINPHONEAPP_APPLICATION_NAME=Abratel Softphone" `
+            "-DLINPHONEAPP_APPLICATION_NAME=Abratel Phone" `
             -DLINPHONEAPP_EXECUTABLE_NAME=abratel-softphone `
             -DENABLE_WINDOWS_TOOLS_CHECK=OFF `
             -DENABLE_APP_PACKAGING=ON `
@@ -164,14 +164,14 @@ jobs:
           if (-not $env:BUILD_DIR) { exit 0 }
           New-Item -ItemType Directory -Force out, logs | Out-Null
           Copy-Item "$env:BUILD_DIR\*.log", "$env:BUILD_DIR\enabled_features.txt", "$env:BUILD_DIR\CMakeCache.txt" logs -ErrorAction SilentlyContinue
-          # o nome do pacote tem espaco ("Abratel Softphone-x.y.z-win64.exe"); o cp do packaging.cmake nao o leva para OUTPUT\Packages
+          # o nome do pacote tem espaco ("Abratel Phone-x.y.z-win64.exe"); o cp do packaging.cmake nao o leva para OUTPUT\Packages
           $exe = Get-ChildItem "$env:BUILD_DIR\OUTPUT\Packages\*.exe", "$env:BUILD_DIR\*win64.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
           if ($exe) {
-            Copy-Item $exe.FullName "out\abratel-softphone-$env:APP_VERSION-win64-setup.exe"
+            Copy-Item $exe.FullName "out\AbratelPhone-$env:APP_VERSION-win64.exe"
           }
           $stage = Get-ChildItem "$env:BUILD_DIR\_CPack_Packages\win64\NSIS" -Directory -ErrorAction SilentlyContinue | Select-Object -First 1
           if ($stage) {
-            7z a -tzip -mx5 "out\abratel-softphone-$env:APP_VERSION-win64-portable.zip" "$($stage.FullName)\*" | Select-Object -Last 3
+            7z a -tzip -mx5 "out\AbratelPhone-$env:APP_VERSION-win64-portable.zip" "$($stage.FullName)\*" | Select-Object -Last 3
           }
           Get-ChildItem out | ForEach-Object { "{0}  {1:N1} MB  sha256={2}" -f $_.Name, ($_.Length/1MB), (Get-FileHash $_.FullName -Algorithm SHA256).Hash }
           if ($stage) {
@@ -268,12 +268,12 @@ jobs:
 
       - name: Instalador presente?
         run: |
-          if (-not (Test-Path "out\abratel-softphone-$env:APP_VERSION-win64-setup.exe")) { throw "instalador nao foi gerado" }
+          if (-not (Test-Path "out\AbratelPhone-$env:APP_VERSION-win64.exe")) { throw "instalador nao foi gerado" }
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: abratel-softphone-windows
+          name: abratel-phone-windows
           path: out/*
           if-no-files-found: warn
           retention-days: 30

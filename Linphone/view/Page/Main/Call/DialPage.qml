@@ -5,8 +5,9 @@ import Linphone
 import UtilsCpp
 import "qrc:/qt/qml/Linphone/view/Control/Tool/Helper/utils.js" as Utils
 
-// Abratel: dial screen. Only the number field and the numeric pad
-// (digits, *, #, "+" on long-press 0, call and erase buttons). No history, no suggestions.
+// Abratel: dial screen. It uses the whole window: the number field, the 4x3 keypad and the
+// call / erase row share all the available height (big keys, big digits).
+// Only digits, *, # ("+" on long-press 0), erase and call. No history, no suggestions.
 FocusScope {
 	id: mainItem
 
@@ -17,23 +18,103 @@ FocusScope {
 		UtilsCpp.createCall(number)
 		numberField.text = ""
 	}
+	function press(key) {
+		numberField.text = numberField.text + key
+	}
+	function wipe() {
+		if (numberField.text.length > 0)
+			numberField.text = numberField.text.slice(0, -1)
+	}
 
 	onVisibleChanged: if (visible) numberField.forceActiveFocus()
 	Component.onCompleted: numberField.forceActiveFocus()
 
+	// 6 rows: number field (a bit taller), 4 key rows, call/erase row
+	readonly property real rowSpacing: Math.max(6, height * 0.015)
+	readonly property real unit: Math.max(24, (height - 2 * rowSpacing - 5 * rowSpacing) / 6.2)
+
+	component DialKey: Rectangle {
+		id: key
+		property string label
+		property string subLabel: ""
+		property color baseColor: DefaultStyle.grey_100
+		property color textColor: DefaultStyle.main2_700
+		property string iconSource: ""
+		property color iconColor: DefaultStyle.grey_0
+		signal clicked
+		signal longPressed
+
+		Layout.fillWidth: true
+		Layout.fillHeight: true
+		Layout.preferredWidth: 1
+		radius: Math.min(width, height) * 0.2
+		color: keyArea.pressed ? Qt.darker(baseColor, 1.12) : keyArea.containsMouse ? Qt.darker(baseColor, 1.05) : baseColor
+		border.width: activeFocus ? Utils.getSizeWithScreenRatio(3) : 0
+		border.color: DefaultStyle.main2_900
+		activeFocusOnTab: true
+		Accessible.role: Accessible.Button
+		Accessible.name: label
+		Accessible.onPressAction: key.clicked()
+		Keys.onReturnPressed: key.clicked()
+		Keys.onSpacePressed: key.clicked()
+
+		Text {
+			visible: key.iconSource.length === 0
+			anchors.centerIn: parent
+			anchors.verticalCenterOffset: key.subLabel.length > 0 ? -key.height * 0.08 : 0
+			text: key.label
+			color: key.textColor
+			font.pixelSize: Math.max(12, key.height * 0.5)
+			font.weight: 500
+		}
+		Text {
+			visible: key.subLabel.length > 0
+			anchors.horizontalCenter: parent.horizontalCenter
+			anchors.bottom: parent.bottom
+			anchors.bottomMargin: key.height * 0.06
+			text: key.subLabel
+			color: DefaultStyle.main2_500_main
+			font.pixelSize: Math.max(10, key.height * 0.2)
+		}
+		EffectImage {
+			visible: key.iconSource.length > 0
+			anchors.centerIn: parent
+			width: Math.min(key.height * 0.5, key.width * 0.5)
+			height: width
+			imageSource: key.iconSource
+			colorizationColor: key.iconColor
+			fillMode: Image.PreserveAspectFit
+		}
+		MouseArea {
+			id: keyArea
+			anchors.fill: parent
+			hoverEnabled: true
+			cursorShape: Qt.PointingHandCursor
+			onClicked: (mouse) => {
+				if (!mouse.wasHeld)
+					key.clicked()
+			}
+			onPressAndHold: key.longPressed()
+		}
+	}
+
 	ColumnLayout {
-		anchors.centerIn: parent
-		spacing: Utils.getSizeWithScreenRatio(28)
+		anchors.fill: parent
+		anchors.topMargin: mainItem.rowSpacing
+		anchors.bottomMargin: mainItem.rowSpacing
+		anchors.leftMargin: Math.max(Utils.getSizeWithScreenRatio(24), mainItem.width * 0.08)
+		anchors.rightMargin: Math.max(Utils.getSizeWithScreenRatio(24), mainItem.width * 0.08)
+		spacing: mainItem.rowSpacing
 
 		Control.TextField {
 			id: numberField
 			focus: true
-			Layout.alignment: Qt.AlignHCenter
-			Layout.preferredWidth: Utils.getSizeWithScreenRatio(360)
-			Layout.preferredHeight: Utils.getSizeWithScreenRatio(64)
+			Layout.fillWidth: true
+			Layout.preferredHeight: mainItem.unit * 1.2
 			horizontalAlignment: TextInput.AlignHCenter
 			verticalAlignment: TextInput.AlignVCenter
-			font.pixelSize: Utils.getSizeWithScreenRatio(32)
+			font.pixelSize: Math.max(18, Math.min(mainItem.unit * 0.62, width / 12))
+			font.weight: 500
 			color: DefaultStyle.main2_700
 			//: "Digite o número"
 			placeholderText: qsTr("abratel_dial_number_placeholder")
@@ -57,17 +138,52 @@ FocusScope {
 			Keys.onEnterPressed: mainItem.launchCall()
 		}
 
-		NumericPad {
-			id: numPad
-			Layout.alignment: Qt.AlignHCenter
-			onButtonPressed: (text) => {
-				numberField.text = numberField.text + text
+		Repeater {
+			model: [["1", "2", "3"], ["4", "5", "6"], ["7", "8", "9"], ["*", "0", "#"]]
+			RowLayout {
+				id: keyRow
+				required property var modelData
+				Layout.fillWidth: true
+				Layout.preferredHeight: mainItem.unit
+				spacing: mainItem.rowSpacing
+				Repeater {
+					model: keyRow.modelData
+					DialKey {
+						required property string modelData
+						label: modelData
+						subLabel: modelData === "0" ? "+" : ""
+						onClicked: mainItem.press(modelData)
+						onLongPressed: mainItem.press(modelData === "0" ? "+" : modelData)
+					}
+				}
 			}
-			onWipe: {
-				if (numberField.text.length > 0)
-					numberField.text = numberField.text.slice(0, -1)
+		}
+
+		RowLayout {
+			Layout.fillWidth: true
+			Layout.preferredHeight: mainItem.unit
+			spacing: mainItem.rowSpacing
+			Item {
+				Layout.fillWidth: true
+				Layout.fillHeight: true
+				Layout.preferredWidth: 1
 			}
-			onLaunchCall: mainItem.launchCall()
+			DialKey {
+				//: "Ligar"
+				label: qsTr("abratel_dial_call")
+				iconSource: AppIcons.phone
+				baseColor: DefaultStyle.success_500_main
+				onClicked: mainItem.launchCall()
+			}
+			DialKey {
+				//: "Apagar"
+				label: qsTr("abratel_dial_erase")
+				iconSource: AppIcons.backspaceFill
+				iconColor: DefaultStyle.main2_600
+				baseColor: DefaultStyle.grey_0
+				onClicked: mainItem.wipe()
+				onLongPressed: numberField.text = ""
+			}
 		}
 	}
 }

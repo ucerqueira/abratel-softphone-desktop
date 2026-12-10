@@ -8184,6 +8184,14 @@ Failed to create 1-1 conversation with %1 !</extracomment>
 <context>
     <name>DialPage</name>
     <message>
+        <source>abratel_dial_call</source>
+        <translation>Ligar</translation>
+    </message>
+    <message>
+        <source>abratel_dial_erase</source>
+        <translation>Apagar</translation>
+    </message>
+    <message>
         <source>abratel_dial_number_placeholder</source>
         <translation>Digite o número</translation>
     </message>

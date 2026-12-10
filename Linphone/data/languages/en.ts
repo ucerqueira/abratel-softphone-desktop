@@ -9234,6 +9234,14 @@ Error in the chat</extracomment>
 <context>
     <name>DialPage</name>
     <message>
+        <source>abratel_dial_call</source>
+        <translation>Call</translation>
+    </message>
+    <message>
+        <source>abratel_dial_erase</source>
+        <translation>Erase</translation>
+    </message>
+    <message>
         <source>abratel_dial_number_placeholder</source>
         <translation>Enter the number</translation>
     </message>
