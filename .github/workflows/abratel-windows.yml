@@ -143,7 +143,8 @@ jobs:
             -DENABLE_APP_PACKAGING=ON `
             -DENABLE_WINDOWS_MSI=OFF `
             -DENABLE_CRASH_HANDLER=OFF `
-            -DENABLE_AV1=OFF `
+            -DENABLE_VIDEO=OFF -DENABLE_AV1=OFF -DENABLE_LDAP=OFF -DENABLE_ADVANCED_IM=OFF -DENABLE_ZRTP=OFF `
+            -DENABLE_GSM=OFF -DENABLE_BV16=OFF -DENABLE_BAUDOT=OFF -DENABLE_HIDAPI=OFF -DENABLE_TESTS_COMPONENT=OFF `
             -DENABLE_G729=ON 2>&1 | Tee-Object -FilePath "$build\configure.log"
           if ($LASTEXITCODE -ne 0) { Write-Host "::error::configure falhou ($LASTEXITCODE)"; exit 1 }
 
@@ -198,6 +199,7 @@ jobs:
             [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
             [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
             [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+            [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
             [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
             [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint d, UIntPtr e);
           }
@@ -236,12 +238,14 @@ jobs:
             $seed = "[sip]`ndefault_proxy=0`n`n[proxy_0]`nreg_proxy=<sip:pbx.invalid;transport=tcp>`nreg_identity=`"Teste CI`" <sip:1001@pbx.invalid>`nreg_sendregister=0`n"
             [IO.File]::WriteAllText($rc.FullName, $seed)
             $p = Run 'run3' 40
+            # maximiza: a tela do runner (1024x768) e menor que a janela minima e a barra inferior ficava atras da barra de tarefas
+            if ($p.MainWindowHandle -ne [IntPtr]::Zero) { [W]::ShowWindow($p.MainWindowHandle, 3) | Out-Null; Start-Sleep 4 }
             Shot '3-discar'
             $r = New-Object W+RECT
             if ($p.MainWindowHandle -ne [IntPtr]::Zero -and [W]::GetWindowRect($p.MainWindowHandle, [ref]$r)) {
               "janela: $($r.L),$($r.T) - $($r.R),$($r.B)"
               [W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null
-              $w = $r.R - $r.L; $y = $r.B - 40
+              $w = $r.R - $r.L; $y = $r.B - 45
               Click ($r.L + [int]($w * 0.5)) $y; Start-Sleep 6; Shot '4-contatos'
               Click ($r.L + [int]($w * 0.84)) $y; Start-Sleep 6; Shot '5-historico'
               Click ($r.L + [int]($w * 0.16)) $y; Start-Sleep 4

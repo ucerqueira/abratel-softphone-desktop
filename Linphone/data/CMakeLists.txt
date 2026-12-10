@@ -12,11 +12,12 @@ foreach(f ${files})
 	list(APPEND _LINPHONEAPP_RC_FILES data/image/${filename})
 endforeach()
 
-file(GLOB files LIST_DIRECTORIES false  emoji/emojiSvgs/*)
-foreach(f ${files})
-	get_filename_component(filename  ${f} NAME)
-	list(APPEND _LINPHONEAPP_RC_FILES data/emoji/emojiSvgs/${filename})
-endforeach()
+# Abratel: chat is disabled, the emoji pictures (16 MB) are not embedded
+#file(GLOB files LIST_DIRECTORIES false  emoji/emojiSvgs/*)
+#foreach(f ${files})
+#	get_filename_component(filename  ${f} NAME)
+#	list(APPEND _LINPHONEAPP_RC_FILES data/emoji/emojiSvgs/${filename})
+#endforeach()
 
 file(GLOB files LIST_DIRECTORIES false  emoji/icons/*)
 foreach(f ${files})

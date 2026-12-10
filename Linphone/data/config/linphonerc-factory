@@ -44,6 +44,8 @@ use_cpim=1
 zrtp_key_agreements_suites=MS_ZRTP_KEY_AGREEMENT_K255_MLK512,MS_ZRTP_KEY_AGREEMENT_K255_KYB512
 
 [sound]
+# Abratel: short on-hold tone (the long music file is not shipped)
+hold_music=toy-mono.wav
 ec_filter=MSWebRTCAEC
 
 [ui]

@@ -98,6 +98,46 @@ elseif(WIN32)
     #####################################################
     # Clean all unwanted files to package.
     #####################################################
+    # Abratel: lighter installer. Development files, tools, unused Qt pieces and extra sounds are not shipped.
+    set(_ABR_DIR "${CPACK_TEMPORARY_INSTALL_DIRECTORY}")
+    file(REMOVE_RECURSE
+        "${_ABR_DIR}/include"
+        "${_ABR_DIR}/share/doc"
+        "${_ABR_DIR}/share/BCUnit"
+        "${_ABR_DIR}/share/images"
+        "${_ABR_DIR}/lib/cmake"
+        "${_ABR_DIR}/lib/pkgconfig"
+        "${_ABR_DIR}/@CMAKE_INSTALL_BINDIR@/qmltooling"
+        "${_ABR_DIR}/@CMAKE_INSTALL_BINDIR@/translations"
+        "${_ABR_DIR}/@CMAKE_INSTALL_BINDIR@/qml/QtQuick/Controls/Imagine"
+        "${_ABR_DIR}/@CMAKE_INSTALL_BINDIR@/qml/QtQuick/Controls/Material"
+        "${_ABR_DIR}/@CMAKE_INSTALL_BINDIR@/qml/QtQuick/Controls/Universal"
+        "${_ABR_DIR}/@CMAKE_INSTALL_BINDIR@/dxcompiler.dll"
+        "${_ABR_DIR}/@CMAKE_INSTALL_BINDIR@/dxil.dll"
+        "${_ABR_DIR}/share/sounds/linphone/dont_wait_too_long.mkv"
+        "${_ABR_DIR}/share/sounds/linphone/incoming_chat.wav"
+    )
+    remove_file("${_ABR_DIR}/lib/*.lib")
+    remove_file("${_ABR_DIR}/share/*.cmake")
+    remove_file("${_ABR_DIR}/@CMAKE_INSTALL_BINDIR@/Qt6QuickControls2Imagine*.dll")
+    remove_file("${_ABR_DIR}/@CMAKE_INSTALL_BINDIR@/Qt6QuickControls2Material*.dll")
+    remove_file("${_ABR_DIR}/@CMAKE_INSTALL_BINDIR@/Qt6QuickControls2Universal*.dll")
+    # only the default ring tone (and the plain wav fallback) stays
+    file(GLOB _ABR_RINGS "${_ABR_DIR}/share/sounds/linphone/rings/*")
+    foreach(F ${_ABR_RINGS})
+        get_filename_component(_ABR_NAME "${F}" NAME)
+        if(NOT _ABR_NAME STREQUAL "notes_of_the_optimistic.mkv" AND NOT _ABR_NAME STREQUAL "oldphone-mono.wav")
+            file(REMOVE "${F}")
+        endif()
+    endforeach()
+    # command line tools of the third party libraries
+    file(GLOB _ABR_EXES "${_ABR_DIR}/@CMAKE_INSTALL_BINDIR@/*.exe")
+    foreach(F ${_ABR_EXES})
+        get_filename_component(_ABR_NAME "${F}" NAME)
+        if(NOT _ABR_NAME STREQUAL "@EXECUTABLE_NAME@.exe")
+            file(REMOVE "${F}")
+        endif()
+    endforeach()
     if(@ENABLE_BUGSPLAT_SYMBOLS_UPLOAD@)
         remove_file("${CPACK_TEMPORARY_INSTALL_DIRECTORY}/*/*.pdb")
     else()

@@ -656,7 +656,8 @@ Item {
                         // Abratel: tab 0 (Discar) = DialPage (stack index 4), tab 1 = contacts (1), tab 2 (Historico) = CallPage (0)
                         property int _currentIndex: tabbar.currentIndex < 0 ? -1 : [4, 1, 0][tabbar.currentIndex]
                         currentIndex: -1
-                        Component.onCompleted: if (currentIndex < 0 && _currentIndex >= 0 && _currentIndex < count) currentIndex = _currentIndex
+                        // Abratel: StackLayout selects its first child by itself; force the page of the current tab (Discar at start)
+                        Component.onCompleted: if (_currentIndex >= 0) currentIndex = _currentIndex
                         onActiveFocusChanged: if (activeFocus && currentIndex >= 0)
                             children[currentIndex].forceActiveFocus()
                         on_CurrentIndexChanged: {

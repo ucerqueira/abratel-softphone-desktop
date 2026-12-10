@@ -18,7 +18,8 @@ AbstractSettingsMenu {
         //: "Conversations"
         {title: qsTr("settings_conversations_title"), layout: "ChatSettingsLayout", visible: !SettingsCpp.disableChatFeature},
         //: "Contacts"
-        {title: qsTr("settings_contacts_title"), layout: "ContactsSettingsLayout"},
+        // Abratel: no LDAP / CardDAV settings (LDAP is not built)
+        //{title: qsTr("settings_contacts_title"), layout: "ContactsSettingsLayout"},
         //: "Réunions"
         {title: qsTr("settings_meetings_title"), layout: "MeetingsSettingsLayout", visible: !SettingsCpp.disableMeetingsFeature}
         //: "Affichage"
