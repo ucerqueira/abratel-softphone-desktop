@@ -9245,6 +9245,10 @@ Error in the chat</extracomment>
 <context>
     <name>AbratelMainLayout</name>
     <message>
+        <source>abratel_dial_not_connected</source>
+        <translation>Extension not connected: cannot call now</translation>
+    </message>
+    <message>
         <source>abratel_call_answer</source>
         <translation>Answer</translation>
     </message>

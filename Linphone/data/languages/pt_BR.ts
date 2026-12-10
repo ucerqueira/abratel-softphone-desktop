@@ -8195,6 +8195,10 @@ Failed to create 1-1 conversation with %1 !</extracomment>
 <context>
     <name>AbratelMainLayout</name>
     <message>
+        <source>abratel_dial_not_connected</source>
+        <translation>Ramal não conectado: não dá para ligar agora</translation>
+    </message>
+    <message>
         <source>abratel_call_answer</source>
         <translation>Atender</translation>
     </message>

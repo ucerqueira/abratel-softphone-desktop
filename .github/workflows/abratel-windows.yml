@@ -247,9 +247,11 @@ jobs:
           $p = Run 'run2' 35
           Shot '2-ativacao-pt' $p
           Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 3
-          # 3) conta ficticia (ramal 928, sem registro): janela principal no tamanho padrao, cada aba, menu e uma chamada
+          # 3) conta ficticia (ramal 928) num servidor SIP de mentira local (.github/abratel-sip-fake.py):
+          #    janela principal no tamanho padrao, cada aba, menu e uma chamada atendida
           if ($rc) {
-            $seed = "[sip]`ndefault_proxy=0`n`n[proxy_0]`nreg_proxy=<sip:pbx.invalid;transport=tcp>`nreg_identity=`"Teste CI`" <sip:928@pbx.invalid>`nreg_sendregister=0`n"
+            $srv = Start-Process python -ArgumentList '.github\abratel-sip-fake.py' -PassThru -NoNewWindow -RedirectStandardOutput 'shots\sip-fake.log' -RedirectStandardError 'shots\sip-fake.err.log'
+            $seed = "[sip]`ndefault_proxy=0`n`n[proxy_0]`nreg_proxy=<sip:127.0.0.1:5066;transport=udp>`nreg_identity=`"Teste CI`" <sip:928@127.0.0.1>`nreg_expires=3600`nreg_sendregister=1`n"
             [IO.File]::WriteAllText($rc.FullName, $seed)
             $p = Run 'run3' 40
             Shot '3-discar' $p
@@ -267,10 +269,12 @@ jobs:
               # chamada para um numero qualquer (nao ha servidor: so para ver o painel de chamada dentro da janela)
               Click ($r.L + [int]($w * 0.4)) ($r.T + 31 + 24); Start-Sleep 1
               [System.Windows.Forms.SendKeys]::SendWait('4004'); Start-Sleep 1; Shot '7-numero-digitado' $p
-              [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep -Milliseconds 1500; Shot '8-em-chamada' $p
-              Start-Sleep 12; Shot '9-depois-da-chamada' $p
+              [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep -Milliseconds 1200; Shot '8-chamando' $p
+              Start-Sleep 6; Shot '9-em-chamada' $p
+              "depois da chamada: saiu=$($p.HasExited)"
             }
             Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+            Stop-Process -Id $srv.Id -Force -ErrorAction SilentlyContinue
           }
           Get-ChildItem "$env:LOCALAPPDATA\abratel-softphone" -Recurse -Filter *.log -ErrorAction SilentlyContinue | Select-Object -First 3 | ForEach-Object { Copy-Item $_.FullName "shots\app-$($_.Name)" }
           Get-ChildItem shots | ForEach-Object { "{0}  {1}" -f $_.Name, $_.Length }

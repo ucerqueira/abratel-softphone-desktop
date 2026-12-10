@@ -78,10 +78,23 @@ Item {
 		list.unshift(number)
 		recentStore.recentNumbers = list.slice(0, 10).join("\n")
 	}
+	// short message shown for a few seconds on the status line
+	property string notice: ""
+	Timer {
+		id: noticeTimer
+		interval: 5000
+		onTriggered: mainItem.notice = ""
+	}
 	function dial(number) {
 		number = (number || "").trim()
 		if (number.length === 0)
 			return
+		if (!mainItem.registered) {
+			//: "Ramal não conectado: não dá para ligar agora"
+			mainItem.notice = qsTr("abratel_dial_not_connected")
+			noticeTimer.restart()
+			return
+		}
 		rememberNumber(number)
 		UtilsCpp.createCall(number)
 		numberBox.editText = ""
@@ -270,6 +283,7 @@ Item {
 		// --- Number field (combo with the recent numbers) + menu ---
 		RowLayout {
 			Layout.fillWidth: true
+			Layout.fillHeight: false
 			Layout.margins: mainItem.pad
 			Layout.bottomMargin: 6
 			spacing: 6
@@ -345,7 +359,9 @@ Item {
 			property int currentIndex: 0
 			onCurrentIndexChanged: if (currentIndex === 2 && mainItem.account && mainItem.account.core) mainItem.account.core.lResetMissedCalls()
 			Layout.fillWidth: true
+			Layout.fillHeight: false
 			Layout.preferredHeight: 30
+			Layout.maximumHeight: 30
 			spacing: 0
 			Repeater {
 				model: [
@@ -422,6 +438,8 @@ Item {
 
 						GridLayout {
 							Layout.alignment: Qt.AlignHCenter
+							Layout.fillWidth: false
+							Layout.fillHeight: false
 							columns: 3
 							columnSpacing: 6
 							rowSpacing: 6
@@ -512,6 +530,7 @@ Item {
 
 						GainSlider {
 							Layout.fillWidth: true
+							Layout.fillHeight: false
 							iconSource: AppIcons.speaker
 							//: "Volume do alto-falante"
 							name: qsTr("abratel_volume_speaker")
@@ -520,6 +539,7 @@ Item {
 						}
 						GainSlider {
 							Layout.fillWidth: true
+							Layout.fillHeight: false
 							iconSource: AppIcons.microphone
 							//: "Volume do microfone"
 							name: qsTr("abratel_volume_microphone")
@@ -528,6 +548,7 @@ Item {
 						}
 						RowLayout {
 							Layout.fillWidth: true
+							Layout.fillHeight: false
 							spacing: 6
 							FlatButton {
 								Layout.fillWidth: true
@@ -683,6 +704,7 @@ Item {
 								refreshTimer.restart()
 							}
 							Layout.fillWidth: true
+							Layout.fillHeight: false
 							Layout.margins: mainItem.pad
 							spacing: 6
 							Timer {
@@ -720,6 +742,7 @@ Item {
 							}
 							RowLayout {
 								Layout.fillWidth: true
+								Layout.fillHeight: false
 								spacing: 6
 								FlatButton {
 									Layout.fillWidth: true
@@ -1072,9 +1095,10 @@ Item {
 					Layout.fillWidth: true
 					objectName: "statusLine"
 					//: "Ramal %1"
-					text: (mainItem.extension.length > 0 ? qsTr("abratel_status_extension").arg(mainItem.extension) + "  ·  " : "") + mainItem.regText
+					text: mainItem.notice.length > 0 ? mainItem.notice :
+						  (mainItem.extension.length > 0 ? qsTr("abratel_status_extension").arg(mainItem.extension) + "  ·  " : "") + mainItem.regText
 						  + (SettingsCpp.dnd ? "  ·  " + qsTr("abratel_toggle_dnd") : "")
-					color: mainItem.cText
+					color: mainItem.notice.length > 0 ? mainItem.cRed : mainItem.cText
 					font.pixelSize: 11
 					maximumLineCount: 1
 				}
