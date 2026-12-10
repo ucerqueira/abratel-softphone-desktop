@@ -8195,6 +8195,18 @@ Failed to create 1-1 conversation with %1 !</extracomment>
 <context>
     <name>AbratelMainLayout</name>
     <message>
+        <source>abratel_transfer_give_up</source>
+        <translation>Desistir</translation>
+    </message>
+    <message>
+        <source>abratel_transfer_complete</source>
+        <translation>Concluir</translation>
+    </message>
+    <message>
+        <source>abratel_transfer_talk_first</source>
+        <translation>Falar antes</translation>
+    </message>
+    <message>
         <source>abratel_dial_not_connected</source>
         <translation>Ramal não conectado: não dá para ligar agora</translation>
     </message>
@@ -8252,7 +8264,7 @@ Failed to create 1-1 conversation with %1 !</extracomment>
     </message>
     <message>
         <source>abratel_call_transfer_to</source>
-        <translation>Transferir para (número)</translation>
+        <translation>Transferir para (ramal)</translation>
     </message>
     <message>
         <source>abratel_cancel</source>

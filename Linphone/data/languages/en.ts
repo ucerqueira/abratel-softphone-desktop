@@ -9245,6 +9245,18 @@ Error in the chat</extracomment>
 <context>
     <name>AbratelMainLayout</name>
     <message>
+        <source>abratel_transfer_give_up</source>
+        <translation>Give up</translation>
+    </message>
+    <message>
+        <source>abratel_transfer_complete</source>
+        <translation>Complete</translation>
+    </message>
+    <message>
+        <source>abratel_transfer_talk_first</source>
+        <translation>Talk first</translation>
+    </message>
+    <message>
         <source>abratel_dial_not_connected</source>
         <translation>Extension not connected: cannot call now</translation>
     </message>
@@ -9302,7 +9314,7 @@ Error in the chat</extracomment>
     </message>
     <message>
         <source>abratel_call_transfer_to</source>
-        <translation>Transfer to (number)</translation>
+        <translation>Transfer to (extension)</translation>
     </message>
     <message>
         <source>abratel_cancel</source>

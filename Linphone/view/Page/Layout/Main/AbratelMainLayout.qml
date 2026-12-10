@@ -45,7 +45,11 @@ Item {
 		id: accountProxy
 	}
 	property var account: accountProxy.defaultAccount
-	property string extension: account && account.core ? UtilsCpp.getUsername(account.core.identityAddress) : ""
+	// "928_app" / "928_pc" / "928_cel" are the same extension 928 on different devices: only the extension is shown
+	function ext(user) {
+		return (user || "").replace(/_(app|pc|cel)$/i, "")
+	}
+	property string extension: account && account.core ? ext(UtilsCpp.getUsername(account.core.identityAddress)) : ""
 	property int regState: account && account.core ? account.core.registrationState : LinphoneEnums.RegistrationState.None
 	property bool registered: regState === LinphoneEnums.RegistrationState.Ok
 	property string regText: regState === LinphoneEnums.RegistrationState.Ok
@@ -616,7 +620,7 @@ Item {
 										}
 										Text {
 											Layout.fillWidth: true
-											text: contactRow.number
+											text: mainItem.ext(contactRow.number)
 											color: mainItem.cMuted
 											font.pixelSize: 11
 											maximumLineCount: 1
@@ -800,8 +804,8 @@ Item {
 									spacing: 0
 									Text {
 										Layout.fillWidth: true
-										text: historyRow.entry.core.displayName.length > 0 && historyRow.entry.core.displayName.indexOf("@") < 0
-											  ? historyRow.entry.core.displayName : historyRow.number
+										text: mainItem.ext(historyRow.entry.core.displayName.length > 0 && historyRow.entry.core.displayName.indexOf("@") < 0
+											  ? historyRow.entry.core.displayName : historyRow.number)
 										color: historyRow.missed ? mainItem.cRed : mainItem.cText
 										font.pixelSize: 13
 										font.weight: 500
@@ -809,7 +813,7 @@ Item {
 									}
 									Text {
 										Layout.fillWidth: true
-										text: historyRow.number + "  ·  " + UtilsCpp.formatDate(historyRow.entry.core.date)
+										text: mainItem.ext(historyRow.number) + "  ·  " + UtilsCpp.formatDate(historyRow.entry.core.date)
 										color: mainItem.cMuted
 										font.pixelSize: 11
 										maximumLineCount: 1
@@ -869,6 +873,43 @@ Item {
 						property string name: call && call.core && call.core.remoteName && call.core.remoteName.indexOf("@") < 0 ? call.core.remoteName : ""
 						property bool showPad: false
 						property bool showTransfer: false
+						// Attended transfer done by the PBX with DTMF, same as the Android app:
+						// "*2", 1.5 s, "<ramal>#"; then "*1" gives up (the caller comes back) or hanging up completes it.
+						property bool transferSent: false
+						property var dtmfQueue: []
+						function sendSequence(sequence) {
+							for (var i = 0; i < sequence.length; ++i)
+								dtmfQueue.push(sequence.charAt(i))
+							if (!dtmfTimer.running) {
+								dtmfTimer.interval = 150
+								dtmfTimer.start()
+							}
+						}
+						function startTransfer(target) {
+							target = (target || "").trim()
+							if (target.length === 0)
+								return
+							sendSequence("*2P" + target + "#")
+							transferSent = true
+						}
+						Timer {
+							id: dtmfTimer
+							interval: 150
+							repeat: true
+							onTriggered: {
+								if (card.dtmfQueue.length === 0 || !card.call || !card.call.core) {
+									stop()
+									return
+								}
+								var c = card.dtmfQueue.shift()
+								if (c === "P") {
+									interval = 1500 // pause: the PBX is opening the second leg
+								} else {
+									interval = 220
+									card.call.core.lSendDtmf(c)
+								}
+							}
+						}
 						width: callsView.width
 						height: cardLayout.implicitHeight + 20
 						radius: 8
@@ -883,7 +924,7 @@ Item {
 							Text {
 								Layout.fillWidth: true
 								horizontalAlignment: Text.AlignHCenter
-								text: card.name.length > 0 ? card.name : card.number
+								text: mainItem.ext(card.name.length > 0 ? card.name : card.number)
 								color: mainItem.cText
 								font.pixelSize: 16
 								font.weight: 700
@@ -893,13 +934,13 @@ Item {
 								Layout.fillWidth: true
 								visible: card.name.length > 0 && card.name !== card.number
 								horizontalAlignment: Text.AlignHCenter
-								text: card.number
+								text: mainItem.ext(card.number)
 								color: mainItem.cMuted
 								font.pixelSize: 12
 								maximumLineCount: 1
 							}
 							Text {
-								Layout.fillWidth: true
+								Layout.alignment: Qt.AlignHCenter
 								horizontalAlignment: Text.AlignHCenter
 								text: mainItem.callStateText(card.call)
 								color: card.incoming ? mainItem.cBrand : mainItem.cMuted
@@ -945,6 +986,7 @@ Item {
 									enabled: card.running
 									//: "Mudo"
 									label: qsTr("abratel_call_mute")
+									baseColor: DefaultStyle.grey_0
 									iconSource: AppIcons.microphoneSlash
 									checked: card.call.core.microphoneMuted
 									onClicked: card.call.core.lSetMicrophoneMuted(!card.call.core.microphoneMuted)
@@ -955,6 +997,7 @@ Item {
 									enabled: card.running
 									//: "Espera"
 									label: qsTr("abratel_call_hold")
+									baseColor: DefaultStyle.grey_0
 									iconSource: AppIcons.phonePause
 									checked: card.call.core.paused
 									onClicked: card.call.core.lSetPaused(!card.call.core.paused)
@@ -965,6 +1008,7 @@ Item {
 									enabled: card.running
 									//: "Transferir"
 									label: qsTr("abratel_call_transfer")
+									baseColor: DefaultStyle.grey_0
 									iconSource: AppIcons.transferCall
 									checked: card.showTransfer
 									onClicked: {
@@ -978,6 +1022,7 @@ Item {
 									enabled: card.running
 									//: "Teclado"
 									label: qsTr("abratel_call_keypad")
+									baseColor: DefaultStyle.grey_0
 									iconSource: AppIcons.dialer
 									checked: card.showPad
 									onClicked: {
@@ -986,9 +1031,10 @@ Item {
 									}
 								}
 							}
-							// blind transfer
+							// transfer: number of the extension, then the three follow-up actions
 							RowLayout {
-								visible: card.showTransfer && !card.ended
+								visible: card.showTransfer && !card.transferSent && !card.ended
+								onVisibleChanged: if (visible) transferField.forceActiveFocus()
 								Layout.fillWidth: true
 								spacing: 6
 								Control.TextField {
@@ -1002,14 +1048,53 @@ Item {
 									placeholderText: qsTr("abratel_call_transfer_to")
 									placeholderTextColor: DefaultStyle.main2_400
 									background: Rectangle { radius: 6; border.width: 1; border.color: transferField.activeFocus ? mainItem.cBrand : mainItem.cLine }
-									onAccepted: if (text.trim().length > 0) card.call.core.lTransferCall(text.trim())
+									onAccepted: card.startTransfer(text)
 								}
 								FlatButton {
 									//: "OK"
 									label: qsTr("abratel_ok")
 									baseColor: mainItem.cBrand
 									labelColor: DefaultStyle.grey_0
-									onClicked: if (transferField.text.trim().length > 0) card.call.core.lTransferCall(transferField.text.trim())
+									onClicked: card.startTransfer(transferField.text)
+								}
+							}
+							RowLayout {
+								visible: card.showTransfer && card.transferSent && !card.ended
+								Layout.fillWidth: true
+								spacing: 4
+								FlatButton {
+									Layout.fillWidth: true
+									Layout.preferredWidth: 1
+									baseColor: DefaultStyle.grey_0
+									//: "Desistir" (o chamador volta)
+									label: qsTr("abratel_transfer_give_up")
+									onClicked: {
+										card.sendSequence("*1")
+										card.transferSent = false
+										card.showTransfer = false
+										transferField.text = ""
+									}
+								}
+								FlatButton {
+									Layout.fillWidth: true
+									Layout.preferredWidth: 1
+									baseColor: DefaultStyle.main1_500_main
+									labelColor: DefaultStyle.grey_0
+									//: "Concluir" (desliga e a transferência se completa)
+									label: qsTr("abratel_transfer_complete")
+									onClicked: card.call.core.lTerminate()
+								}
+								FlatButton {
+									Layout.fillWidth: true
+									Layout.preferredWidth: 1
+									baseColor: DefaultStyle.grey_0
+									//: "Falar antes" (fecha este aviso e continua na linha)
+									label: qsTr("abratel_transfer_talk_first")
+									onClicked: {
+										card.transferSent = false
+										card.showTransfer = false
+										transferField.text = ""
+									}
 								}
 							}
 							// DTMF keypad

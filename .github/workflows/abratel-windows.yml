@@ -165,13 +165,17 @@ jobs:
           New-Item -ItemType Directory -Force out, logs | Out-Null
           Copy-Item "$env:BUILD_DIR\*.log", "$env:BUILD_DIR\enabled_features.txt", "$env:BUILD_DIR\CMakeCache.txt" logs -ErrorAction SilentlyContinue
           # o nome do pacote tem espaco ("Abratel Phone-x.y.z-win64.exe"); o cp do packaging.cmake nao o leva para OUTPUT\Packages
+          # versao = versao do upstream + contador de build da Abratel (ABRATEL_BUILD no CMakeLists.txt): 6.2.5.N
+          $n = (Select-String -Path CMakeLists.txt -Pattern 'set\(ABRATEL_BUILD "(\d+)"').Matches[0].Groups[1].Value
+          $ver = "$env:APP_VERSION.$n"
+          "Versao: $ver"
           $exe = Get-ChildItem "$env:BUILD_DIR\OUTPUT\Packages\*.exe", "$env:BUILD_DIR\*win64.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
           if ($exe) {
-            Copy-Item $exe.FullName "out\AbratelPhone-$env:APP_VERSION-win64.exe"
+            Copy-Item $exe.FullName "out\AbratelPhone-$ver-win64.exe"
           }
           $stage = Get-ChildItem "$env:BUILD_DIR\_CPack_Packages\win64\NSIS" -Directory -ErrorAction SilentlyContinue | Select-Object -First 1
           if ($stage) {
-            7z a -tzip -mx5 "out\AbratelPhone-$env:APP_VERSION-win64-portable.zip" "$($stage.FullName)\*" | Select-Object -Last 3
+            7z a -tzip -mx5 "out\AbratelPhone-$ver-win64-portable.zip" "$($stage.FullName)\*" | Select-Object -Last 3
           }
           Get-ChildItem out | ForEach-Object { "{0}  {1:N1} MB  sha256={2}" -f $_.Name, ($_.Length/1MB), (Get-FileHash $_.FullName -Algorithm SHA256).Hash }
           if ($stage) {
@@ -271,6 +275,18 @@ jobs:
               [System.Windows.Forms.SendKeys]::SendWait('4004'); Start-Sleep 1; Shot '7-numero-digitado' $p
               [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep -Milliseconds 1200; Shot '8-chamando' $p
               Start-Sleep 6; Shot '9-em-chamada' $p
+              # botoes do cartao da chamada (posicoes medidas na foto 9, relativas a janela)
+              $xL = $r.L + 91; $xR = $r.L + 227; $yRow1 = $r.T + 192; $yRow2 = $r.T + 228
+              Click $xL $yRow1; Start-Sleep 2; Click $xR $yRow1; Start-Sleep 5; Shot '10-mudo-e-espera' $p
+              Click $xR $yRow1; Start-Sleep 5; Click $xL $yRow1; Start-Sleep 1
+              Click $xR $yRow2; Start-Sleep 2; Shot '11-teclado-dtmf' $p
+              Click $xR $yRow2; Start-Sleep 2
+              Click $xL $yRow2; Start-Sleep 2; Shot '12-transferir-campo' $p
+              [System.Windows.Forms.SendKeys]::SendWait('929{ENTER}'); Start-Sleep 4; Shot '13-transferencia-enviada' $p
+              # "Falar antes" fecha o aviso; depois desliga e confere o historico
+              Click ($r.L + 250) ($r.T + 264); Start-Sleep 2; Shot '14-depois-de-falar-antes' $p
+              Click ($r.L + 160) ($r.T + 314); Start-Sleep 4
+              Click ($r.L + [int]($w * 0.84)) $yTab; Start-Sleep 4; Shot '15-historico-com-chamada' $p
               "depois da chamada: saiu=$($p.HasExited)"
             }
             Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
@@ -290,7 +306,7 @@ jobs:
 
       - name: Instalador presente?
         run: |
-          if (-not (Test-Path "out\AbratelPhone-$env:APP_VERSION-win64.exe")) { throw "instalador nao foi gerado" }
+          if (-not (Get-ChildItem "out\AbratelPhone-*-win64.exe" -ErrorAction SilentlyContinue)) { throw "instalador nao foi gerado" }
 
       - uses: actions/upload-artifact@v4
         if: always()
