@@ -286,7 +286,10 @@ void App::setAutoStart(bool enabled) {
 
 void App::setAutoStart(bool enabled) {
 	QSettings settings(AutoStartSettingsFilePath, QSettings::NativeFormat);
-	if (enabled) settings.setValue(EXECUTABLE_NAME, QDir::toNativeSeparators(applicationFilePath()));
+	// Abratel: quoted path (it has spaces) and started in the tray
+	if (enabled)
+		settings.setValue(EXECUTABLE_NAME,
+		                  QString("\"%1\" --minimized").arg(QDir::toNativeSeparators(applicationFilePath())));
 	else settings.remove(EXECUTABLE_NAME);
 
 	mAutoStart = enabled;
@@ -1007,6 +1010,8 @@ void App::initLocale() {
 	lInfo() << log().arg("LINPHONE_FORCE_LANGUAGE=%1").arg(forcedLanguage);
 	QLocale sysLocale =
 	    forcedLanguage.isEmpty() ? QLocale(QLocale::system().name()) : QLocale(QString::fromUtf8(forcedLanguage));
+	// Abratel: any Portuguese system uses the Brazilian Portuguese translation (the only Portuguese one shipped)
+	if (sysLocale.language() == QLocale::Portuguese) sysLocale = QLocale(QStringLiteral("pt_BR"));
 	if (installLocale(*this, *mTranslatorCore, sysLocale)) {
 		qDebug() << "installed sys locale" << sysLocale.name();
 		setLocale(sysLocale.name());

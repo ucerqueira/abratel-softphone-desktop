@@ -78,17 +78,14 @@ AbstractWindow {
 	function initStackViewItem() {
         if(accountProxy && accountProxy.isInitialized) {
             if (accountProxy.haveAccount) openMainPage()
-            else if (SettingsCpp.getFirstLaunch()) mainStackViewLoader.item.replace(welcomePage, StackView.Immediate)
-            else if (SettingsCpp.assistantGoDirectlyToThirdPartySipAccountLogin) mainStackViewLoader.item.replace(sipLoginPage, StackView.Immediate)
-            else mainStackViewLoader.item.replace(loginPage, StackView.Immediate)
+            // Abratel: no welcome carousel nor SIP form, only the activation (provisioning link) screen
+            else mainStackViewLoader.item.replace(activationPage, StackView.Immediate)
         }
     }
 	
 	function goToLogin() {
-		if (SettingsCpp.assistantGoDirectlyToThirdPartySipAccountLogin)
-			mainStackViewLoader.item.replace(sipLoginPage)
-		else
-			mainStackViewLoader.item.replace(loginPage)
+		// Abratel: accounts only come from the activation link
+		mainStackViewLoader.item.replace(activationPage)
 	}
 
 	function scheduleMeeting(subject, addresses) {
@@ -208,6 +205,12 @@ AbstractWindow {
                 width: Utils.getSizeWithScreenRatio(395)
                 height: Utils.getSizeWithScreenRatio(395)
 			}
+		}
+	}
+	Component {
+		id: activationPage
+		ActivationPage {
+			objectName: "activationPage"
 		}
 	}
 	Component {

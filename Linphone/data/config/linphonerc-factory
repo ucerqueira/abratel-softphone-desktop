@@ -47,11 +47,12 @@ zrtp_key_agreements_suites=MS_ZRTP_KEY_AGREEMENT_K255_MLK512,MS_ZRTP_KEY_AGREEME
 ec_filter=MSWebRTCAEC
 
 [ui]
-# Abratel: no linphone.org account creation; first screen is the SIP form already pointing at the Abratel PBX (TCP)
+# Abratel: no linphone.org account creation, no manual SIP form: the account only comes from the portal's activation link
 assistant_hide_create_account=1
-assistant_go_directly_to_third_party_sip_account_login=1
-assistant_third_party_sip_account_domain=pbx.abratel.com.br
-assistant_third_party_sip_account_transport=TCP
+assistant_hide_third_party_account=1
+max_account=1
+# Abratel: never show the server / full SIP URI, only the extension and the name
+hide_sip_addresses=1
 # Abratel: no chat nor meetings (not available on the PABX), no account technical screen
 disable_chat_feature=1
 disable_meetings_feature=1

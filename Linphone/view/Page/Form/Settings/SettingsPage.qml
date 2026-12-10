@@ -20,15 +20,16 @@ AbstractSettingsMenu {
         //: "Contacts"
         {title: qsTr("settings_contacts_title"), layout: "ContactsSettingsLayout"},
         //: "Réunions"
-        {title: qsTr("settings_meetings_title"), layout: "MeetingsSettingsLayout", visible: !SettingsCpp.disableMeetingsFeature},
+        {title: qsTr("settings_meetings_title"), layout: "MeetingsSettingsLayout", visible: !SettingsCpp.disableMeetingsFeature}
         //: "Affichage"
         //{title: qsTr("settings_user_interface_title"), layout: "DisplaySettingsLayout"},
         //: "Security"
         // {title: qsTr("settings_security_title"), layout: "SecuritySettingsLayout"},
         //: "Réseau"
-        {title: qsTr("settings_network_title"), layout: "NetworkSettingsLayout"},
+        // Abratel: no network / advanced settings for the customer (server, transport, provisioning, codecs...)
+        //{title: qsTr("settings_network_title"), layout: "NetworkSettingsLayout"},
         //: "Paramètres avancés"
-        {title: qsTr("settings_advanced_title"), layout: "AdvancedSettingsLayout"}
+        //{title: qsTr("settings_advanced_title"), layout: "AdvancedSettingsLayout"}
 	]
 
 	onGoBackRequested: mainItem.goBack()

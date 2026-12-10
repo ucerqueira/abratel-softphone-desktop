@@ -1434,6 +1434,10 @@
 <context>
     <name>CallSettingsLayout</name>
     <message>
+        <source>abratel_settings_auto_start_title</source>
+        <translation>Iniciar o %1 com o computador</translation>
+    </message>
+    <message>
         <location filename="../../view/Page/Layout/Settings/CallSettingsLayout.qml" line="23"/>
         <source>settings_call_devices_title</source>
         <extracomment>&quot;Périphériques&quot;</extracomment>
@@ -4432,6 +4436,14 @@ Expiração: %1</translation>
 </context>
 <context>
     <name>MainLayout</name>
+    <message>
+        <source>abratel_bottom_navigation_dial_label</source>
+        <translation>Discar</translation>
+    </message>
+    <message>
+        <source>abratel_bottom_navigation_history_label</source>
+        <translation>Histórico</translation>
+    </message>
     <message>
         <location filename="../../view/Page/Layout/Main/MainLayout.qml" line="142"/>
         <source>bottom_navigation_calls_label</source>
@@ -7952,7 +7964,7 @@ Failed to create 1-1 conversation with %1 !</extracomment>
     <message>
         <location filename="../../view/Control/Input/NumericPad.qml" line="223"/>
         <source>call_accessible_name</source>
-        <translation>Chamar</translation>
+        <translation>Ligar</translation>
     </message>
     <message>
         <location filename="../../view/Control/Input/NumericPad.qml" line="177"/>
@@ -8167,6 +8179,36 @@ Failed to create 1-1 conversation with %1 !</extracomment>
     <message>
         <source>more_info_accessible_name</source>
         <translation>Mais informações %1</translation>
+    </message>
+</context>
+<context>
+    <name>DialPage</name>
+    <message>
+        <source>abratel_dial_number_placeholder</source>
+        <translation>Digite o número</translation>
+    </message>
+    <message>
+        <source>abratel_dial_number_accessible_name</source>
+        <translation>Número</translation>
+    </message>
+</context>
+<context>
+    <name>ActivationPage</name>
+    <message>
+        <source>abratel_activation_title</source>
+        <translation>Ativar o %1</translation>
+    </message>
+    <message>
+        <source>abratel_activation_message</source>
+        <translation>Abra neste computador o link de ativação gerado no portal da Abratel, ou cole o link abaixo.</translation>
+    </message>
+    <message>
+        <source>abratel_activation_link_placeholder</source>
+        <translation>Link de ativação</translation>
+    </message>
+    <message>
+        <source>abratel_activation_button</source>
+        <translation>Ativar</translation>
     </message>
 </context>
 </TS>

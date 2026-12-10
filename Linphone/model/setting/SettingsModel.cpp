@@ -1204,7 +1204,7 @@ DEFINE_GETSET_CONFIG(SettingsModel,
 							autoStart,
 							AutoStart,
 							"auto_start",
-							false)
+							true) // Abratel: starts with the system by default (the user can turn it off in Settings)
 DEFINE_GETSET_CONFIG(SettingsModel,
 							bool,
 							Bool,

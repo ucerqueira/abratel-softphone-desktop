@@ -49,6 +49,13 @@ AbstractSettingsLayout {
         id: genericParametersComponent
         ColumnLayout {
             spacing: Utils.getSizeWithScreenRatio(20)
+            // Abratel: "start with Windows" lives here (the Advanced page is hidden)
+            SwitchSetting {
+                //: Auto start %1
+                titleText: qsTr("abratel_settings_auto_start_title").arg(applicationName)
+                propertyName: "autoStart"
+                propertyOwner: SettingsCpp
+            }
             SwitchSetting {
                 //: "Annulateur d'écho"
                 titleText: qsTr("settings_calls_echo_canceller_title")

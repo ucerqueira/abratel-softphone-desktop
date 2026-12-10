@@ -31,6 +31,7 @@ list(APPEND _LINPHONEAPP_QML_FILES
 	view/Control/Container/Section.qml
 	view/Control/Container/TabBar.qml
 	view/Control/Container/VerticalTabBar.qml
+	view/Control/Container/AbratelBottomBar.qml
 	view/Control/Container/Call/ActiveSpeakerLayout.qml
 	view/Control/Container/Call/CallHistoryLayout.qml
 	view/Control/Container/Call/CallLayout.qml
@@ -137,6 +138,7 @@ list(APPEND _LINPHONEAPP_QML_FILES
 	view/Page/Form/Contact/ContactDescription.qml
 	view/Page/Form/Contact/ContactEdition.qml
 	view/Page/Form/Contact/ContactSharedFiles.qml
+	view/Page/Form/Login/ActivationPage.qml
 	view/Page/Form/Login/LoginPage.qml
 	view/Page/Form/Login/SIPLoginPage.qml
 	view/Page/Form/Meeting/AddParticipantsForm.qml
@@ -179,6 +181,7 @@ list(APPEND _LINPHONEAPP_QML_FILES
 	view/Page/Main/AbstractMainPage.qml
 	view/Page/Main/Account/AccountListView.qml
 	view/Page/Main/Call/CallPage.qml
+	view/Page/Main/Call/DialPage.qml
 	view/Page/Main/Call/CallSettingsPanel.qml
 	view/Page/Main/Call/WaitingRoom.qml
 	view/Page/Main/Chat/ChatPage.qml

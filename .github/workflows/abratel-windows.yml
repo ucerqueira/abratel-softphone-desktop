@@ -172,6 +172,94 @@ jobs:
             7z a -tzip -mx5 "out\abratel-softphone-$env:APP_VERSION-win64-portable.zip" "$($stage.FullName)\*" | Select-Object -Last 3
           }
           Get-ChildItem out | ForEach-Object { "{0}  {1:N1} MB  sha256={2}" -f $_.Name, ($_.Length/1MB), (Get-FileHash $_.FullName -Algorithm SHA256).Hash }
+          if ($stage) {
+            # o que pesa dentro do instalador (para o trabalho de emagrecimento)
+            $files = Get-ChildItem $stage.FullName -Recurse -File
+            $files | ForEach-Object { "{0,12} {1}" -f $_.Length, $_.FullName.Substring($stage.FullName.Length + 1) } | Set-Content logs\files.txt
+            "Total instalado: {0:N1} MB em {1} arquivos" -f (($files | Measure-Object Length -Sum).Sum/1MB), $files.Count
+            $files | Sort-Object Length -Descending | Select-Object -First 45 | ForEach-Object { "{0,8:N1} MB  {1}" -f ($_.Length/1MB), $_.FullName.Substring($stage.FullName.Length + 1) }
+          }
+
+      # Abre o app compilado no runner e fotografa a tela: 1a execucao (ativacao) e, com uma conta de teste
+      # ficticia (sem registro), as tres abas. Nao derruba o build se falhar; serve para conferir a interface.
+      - name: Teste de fumaca (telas)
+        if: success()
+        continue-on-error: true
+        timeout-minutes: 10
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $stage = Get-ChildItem "$env:BUILD_DIR\_CPack_Packages\win64\NSIS" -Directory | Select-Object -First 1
+          $exe = Join-Path $stage.FullName 'bin\abratel-softphone.exe'
+          New-Item -ItemType Directory -Force shots | Out-Null
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          Add-Type @"
+          using System; using System.Runtime.InteropServices;
+          public class W {
+            [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
+            [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+            [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+            [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+            [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint d, UIntPtr e);
+          }
+          "@
+          function Shot($name) {
+            $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
+            $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $g.CopyFromScreen($b.Left, $b.Top, 0, 0, $bmp.Size)
+            $bmp.Save((Join-Path (Resolve-Path shots) "$name.png"))
+            $g.Dispose(); $bmp.Dispose()
+          }
+          function Click($x, $y) { [W]::SetCursorPos($x, $y) | Out-Null; Start-Sleep -Milliseconds 300; [W]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [W]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero) }
+          function Run($tag, $wait) {
+            $p = Start-Process $exe -ArgumentList '--verbose' -PassThru -RedirectStandardOutput "shots\$tag.out.log" -RedirectStandardError "shots\$tag.err.log"
+            Start-Sleep $wait
+            $p.Refresh()
+            return $p
+          }
+          "Tela: $([System.Windows.Forms.SystemInformation]::VirtualScreen)"
+          # 1) primeira execucao, idioma do sistema do runner
+          $p = Run 'run1' 45
+          Shot '1-primeira-execucao'
+          "run1: saiu=$($p.HasExited) janela=$($p.MainWindowHandle)"
+          Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 3
+          $rc = Get-ChildItem "$env:LOCALAPPDATA", "$env:APPDATA" -Recurse -Filter linphonerc -ErrorAction SilentlyContinue | Where-Object { $_.FullName -match 'abratel' } | Select-Object -First 1
+          "linphonerc: $($rc.FullName)"
+          Get-ChildItem "$env:LOCALAPPDATA\abratel-softphone" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 30 | ForEach-Object { $_.FullName }
+          # 2) em portugues, ainda sem conta
+          $env:LINPHONE_FORCE_LANGUAGE = 'pt_BR'
+          $p = Run 'run2' 35
+          Shot '2-ativacao-pt'
+          Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 3
+          # 3) conta ficticia, sem registro: abre na tela principal
+          if ($rc) {
+            $seed = "[sip]`ndefault_proxy=0`n`n[proxy_0]`nreg_proxy=<sip:pbx.invalid;transport=tcp>`nreg_identity=`"Teste CI`" <sip:1001@pbx.invalid>`nreg_sendregister=0`n"
+            [IO.File]::WriteAllText($rc.FullName, $seed)
+            $p = Run 'run3' 40
+            Shot '3-discar'
+            $r = New-Object W+RECT
+            if ($p.MainWindowHandle -ne [IntPtr]::Zero -and [W]::GetWindowRect($p.MainWindowHandle, [ref]$r)) {
+              "janela: $($r.L),$($r.T) - $($r.R),$($r.B)"
+              [W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null
+              $w = $r.R - $r.L; $y = $r.B - 40
+              Click ($r.L + [int]($w * 0.5)) $y; Start-Sleep 6; Shot '4-contatos'
+              Click ($r.L + [int]($w * 0.84)) $y; Start-Sleep 6; Shot '5-historico'
+              Click ($r.L + [int]($w * 0.16)) $y; Start-Sleep 4
+              Click ($r.R - 60) ($r.T + 95); Start-Sleep 4; Shot '6-menu'
+            }
+            Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+          }
+          Get-ChildItem "$env:LOCALAPPDATA\abratel-softphone" -Recurse -Filter *.log -ErrorAction SilentlyContinue | Select-Object -First 3 | ForEach-Object { Copy-Item $_.FullName "shots\app-$($_.Name)" }
+          Get-ChildItem shots | ForEach-Object { "{0}  {1}" -f $_.Name, $_.Length }
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: telas
+          path: shots/*
+          if-no-files-found: ignore
+          retention-days: 14
+
 
       - name: Instalador presente?
         run: |

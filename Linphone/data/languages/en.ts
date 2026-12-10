@@ -1550,6 +1550,10 @@
 <context>
     <name>CallSettingsLayout</name>
     <message>
+        <source>abratel_settings_auto_start_title</source>
+        <translation>Start %1 with the computer</translation>
+    </message>
+    <message>
         <location filename="../../view/Page/Layout/Settings/CallSettingsLayout.qml" line="23"/>
         <source>settings_call_devices_title</source>
         <extracomment>&quot;Périphériques&quot;</extracomment>
@@ -5066,6 +5070,14 @@ Expiration : %1</translation>
 </context>
 <context>
     <name>MainLayout</name>
+    <message>
+        <source>abratel_bottom_navigation_dial_label</source>
+        <translation>Dial</translation>
+    </message>
+    <message>
+        <source>abratel_bottom_navigation_history_label</source>
+        <translation>History</translation>
+    </message>
     <message>
         <location filename="../../view/Page/Layout/Main/MainLayout.qml" line="146"/>
         <source>main_ongoing_call_banner_no_name</source>
@@ -9217,6 +9229,36 @@ Error in the chat</extracomment>
         <location filename="../../view/Control/Tool/Helper/utils.js" line="833"/>
         <source>okButton</source>
         <translation>Ok</translation>
+    </message>
+</context>
+<context>
+    <name>DialPage</name>
+    <message>
+        <source>abratel_dial_number_placeholder</source>
+        <translation>Enter the number</translation>
+    </message>
+    <message>
+        <source>abratel_dial_number_accessible_name</source>
+        <translation>Number</translation>
+    </message>
+</context>
+<context>
+    <name>ActivationPage</name>
+    <message>
+        <source>abratel_activation_title</source>
+        <translation>Activate %1</translation>
+    </message>
+    <message>
+        <source>abratel_activation_message</source>
+        <translation>Open on this computer the activation link generated in the Abratel portal, or paste the link below.</translation>
+    </message>
+    <message>
+        <source>abratel_activation_link_placeholder</source>
+        <translation>Activation link</translation>
+    </message>
+    <message>
+        <source>abratel_activation_button</source>
+        <translation>Activate</translation>
     </message>
 </context>
 </TS>

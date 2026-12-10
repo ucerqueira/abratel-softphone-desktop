@@ -87,6 +87,7 @@ AbstractMainPage {
             spacing: Utils.getSizeWithScreenRatio(32)
 			HelpIconLabelButton {
 				Layout.fillWidth: true
+				visible: false // Abratel: linphone.org link
 				iconSource: AppIcons.detective
 				isLink: true
                 //: "Règles de confidentialité"
@@ -132,6 +133,7 @@ AbstractMainPage {
 			}
 			HelpIconLabelButton {
 				Layout.fillWidth: true
+				visible: false // Abratel: linphone.org link
 				iconSource: AppIcons.world
 				isLink: true
 				titleLineCount: 2
@@ -150,12 +152,14 @@ AbstractMainPage {
 			Layout.rightMargin: leftPanel.rightMargin
             Layout.topMargin: Utils.getSizeWithScreenRatio(32)
 			Layout.fillWidth: true
+			visible: false // Abratel: no troubleshooting section (logs sharing, config file)
             text: qsTr("help_advanced_title")
 			color: DefaultStyle.main2_600
 			font: Typography.h4
 		}
 		HelpIconLabelButton {
 			id: troubleShooting
+			visible: false // Abratel
 			Layout.fillWidth: true
 			Layout.leftMargin: leftPanel.leftMargin
 			Layout.rightMargin: leftPanel.rightMargin
