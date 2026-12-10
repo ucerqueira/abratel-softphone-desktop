@@ -64,6 +64,7 @@ Item {
 	CallProxy {
 		id: callsModel
 		sourceModel: AppCpp.calls
+		showCurrentCall: true
 	}
 
 	// --- Recent numbers (dropdown of the number field) ---
@@ -528,24 +529,6 @@ Item {
 							Layout.fillHeight: true
 						}
 
-						GainSlider {
-							Layout.fillWidth: true
-							Layout.fillHeight: false
-							iconSource: AppIcons.speaker
-							//: "Volume do alto-falante"
-							name: qsTr("abratel_volume_speaker")
-							gainValue: SettingsCpp.playbackGain
-							onMoved: (value) => SettingsCpp.lSetPlaybackGain(value)
-						}
-						GainSlider {
-							Layout.fillWidth: true
-							Layout.fillHeight: false
-							iconSource: AppIcons.microphone
-							//: "Volume do microfone"
-							name: qsTr("abratel_volume_microphone")
-							gainValue: SettingsCpp.captureGain
-							onMoved: (value) => SettingsCpp.lSetCaptureGain(value)
-						}
 						RowLayout {
 							Layout.fillWidth: true
 							Layout.fillHeight: false
@@ -861,7 +844,8 @@ Item {
 			Rectangle {
 				id: callPanel
 				anchors.fill: parent
-				visible: callsModel.haveCall
+				// (the list's haveCall flag is still false while the first call is being added: count the rows instead)
+				visible: callsView.count > 0
 				color: DefaultStyle.grey_0
 				ListView {
 					id: callsView
@@ -1049,6 +1033,27 @@ Item {
 										}
 									}
 								}
+							}
+							// volume of this call (the SDK only has a volume while a call is running)
+							GainSlider {
+								visible: card.running
+								Layout.fillWidth: true
+								Layout.fillHeight: false
+								iconSource: AppIcons.speaker
+								//: "Volume do alto-falante"
+								name: qsTr("abratel_volume_speaker")
+								gainValue: SettingsCpp.playbackGain > 0 ? SettingsCpp.playbackGain : 1
+								onMoved: (value) => SettingsCpp.lSetPlaybackGain(value)
+							}
+							GainSlider {
+								visible: card.running
+								Layout.fillWidth: true
+								Layout.fillHeight: false
+								iconSource: AppIcons.microphone
+								//: "Volume do microfone"
+								name: qsTr("abratel_volume_microphone")
+								gainValue: SettingsCpp.captureGain > 0 ? SettingsCpp.captureGain : 1
+								onMoved: (value) => SettingsCpp.lSetCaptureGain(value)
 							}
 							FlatButton {
 								visible: !card.incoming
