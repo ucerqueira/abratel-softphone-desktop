@@ -27,12 +27,12 @@ Item {
     signal scheduleMeetingRequested(string subject, list<string> addresses)
     signal accountRemoved
 
-    // Abratel: tabs are 0 = Discar, 1 = Contatos, 2 = Historico
     function goToNewCall() {
         tabbar.currentIndex = 0;
+        mainItem.openNewCallRequest();
     }
     function goToCallHistory() {
-        tabbar.currentIndex = 2;
+        tabbar.currentIndex = 0;
         mainItem.openCallHistory();
     }
     function displayContactPage(contactAddress) {
@@ -40,17 +40,20 @@ Item {
         mainItem.displayContactRequested(contactAddress);
     }
     function displayChatPage(contactAddress) {
-        // Abratel: no chat
+        tabbar.currentIndex = 2;
+        mainItem.displayChatRequested(contactAddress);
     }
     function openChat(chat) {
-        // Abratel: no chat
+        tabbar.currentIndex = 2;
+        mainItem.openChatRequested(chat);
     }
     function createContact(name, address) {
         tabbar.currentIndex = 1;
         mainItem.createContactRequested(name, address);
     }
     function scheduleMeeting(subject, addresses) {
-        // Abratel: no meetings
+        tabbar.currentIndex = 3;
+        mainItem.scheduleMeetingRequested(subject, addresses);
     }
 
     function openContextualMenuComponent(component) {
@@ -113,7 +116,7 @@ Item {
 
     AccountProxy {
         id: accountProxy
-        onDefaultAccountChanged: if (tabbar.currentIndex === 2 && defaultAccount)
+        onDefaultAccountChanged: if (tabbar.currentIndex === 0 && defaultAccount)
             defaultAccount.core?.lResetMissedCalls()
     }
 
@@ -148,20 +151,15 @@ Item {
             }
         }
 
-        // Abratel: navigation bar at the bottom (row 1), content above it (row 0)
-        GridLayout {
+        RowLayout {
             anchors.fill: parent
-            columns: 1
-            rowSpacing: 0
-            columnSpacing: 0
+            spacing: 0
             anchors.topMargin: Utils.getSizeWithScreenRatio(25)
 
-            AbratelBottomBar {
+            VerticalTabBar {
                 id: tabbar
-                Layout.row: 1
-                Layout.column: 0
-                Layout.fillWidth: true
-                Layout.preferredHeight: Utils.getSizeWithScreenRatio(64)
+                Layout.fillHeight: true
+                Layout.preferredWidth: Utils.getSizeWithScreenRatio(82)
                 defaultAccount: accountProxy.defaultAccount
                 currentIndex: 0
                 onCountChanged: if (currentIndex >= count) currentIndex = 0
@@ -171,10 +169,10 @@ Item {
                 }
                 model: [
                     {
-                        "icon": AppIcons.dialer,
-                        "selectedIcon": AppIcons.dialer,
-                        //: "Discar"
-                        "label": qsTr("abratel_bottom_navigation_dial_label")
+                        "icon": AppIcons.phone,
+                        "selectedIcon": AppIcons.phoneSelected,
+                        //: "Appels"
+                        "label": qsTr("bottom_navigation_calls_label")
                     },
                     {
                         "icon": AppIcons.adressBook,
@@ -183,17 +181,24 @@ Item {
                         "label": qsTr("bottom_navigation_contacts_label")
                     },
                     {
-                        "icon": AppIcons.clock,
-                        "selectedIcon": AppIcons.clock,
-                        //: "Histórico"
-                        "label": qsTr("abratel_bottom_navigation_history_label"),
-                        "badge": true
+                        "icon": AppIcons.chatTeardropText,
+                        "selectedIcon": AppIcons.chatTeardropTextSelected,
+                        //: "Conversations"
+                        "label": qsTr("bottom_navigation_conversations_label"),
+                        "visible": !SettingsCpp.disableChatFeature
+                    },
+                    {
+                        "icon": AppIcons.videoconference,
+                        "selectedIcon": AppIcons.videoconferenceSelected,
+                        //: "Réunions"
+                        "label": qsTr("bottom_navigation_meetings_label"),
+                        "visible": !SettingsCpp.disableMeetingsFeature
                     }
                 ]
                 onCurrentIndexChanged: {
                     if (currentIndex === -1 || currentIndex >= tabbar.visibleCount)
                         return;
-                    if (currentIndex === 2 && accountProxy.defaultAccount)
+                    if (currentIndex === 0 && accountProxy.defaultAccount)
                         accountProxy.defaultAccount.core?.lResetMissedCalls();
                     if (mainItem.contextualMenuOpenedComponent) {
                         closeContextualMenuComponent();
@@ -219,16 +224,14 @@ Item {
                         });
                     }
                     initButtons();
-                    // Abratel: always open on Discar
-                    currentIndex = 0;
+                    currentIndex = SettingsCpp.getLastActiveTabIndex();
+                    tabbar.updateVisibleCount()
+                    if (currentIndex === -1 || currentIndex >= tabbar.visibleCount)
+                        currentIndex = 0;
                 }
             }
             ColumnLayout {
                 spacing: 0
-                Layout.row: 0
-                Layout.column: 0
-                Layout.fillWidth: true
-                Layout.fillHeight: true
 
                 RowLayout {
                     id: topRow
@@ -239,9 +242,6 @@ Item {
                     SearchBar {
                         id: magicSearchBar
                         Layout.fillWidth: true
-                        // Abratel: the Discar tab shows only the number field and the numeric pad
-                        opacity: tabbar.currentIndex === 0 ? 0 : 1
-                        enabled: tabbar.currentIndex !== 0
                         //: "Rechercher un contact, appeler %1"
                         placeholderText: qsTr("searchbar_placeholder_text").arg(SettingsCpp.disableChatFeature ? "…" :
                         //: "ou envoyer un message …"
@@ -653,17 +653,17 @@ Item {
                     StackLayout {
                         id: mainStackLayout
                         objectName: "mainStackLayout"
-                        // Abratel: tab 0 (Discar) = DialPage (stack index 4), tab 1 = contacts (1), tab 2 (Historico) = CallPage (0)
-                        property int _currentIndex: tabbar.currentIndex < 0 ? -1 : [4, 1, 0][tabbar.currentIndex]
+                        property int _currentIndex: tabbar.currentIndex
                         currentIndex: -1
-                        // Abratel: StackLayout selects its first child by itself; force the page of the current tab (Discar at start)
-                        Component.onCompleted: if (_currentIndex >= 0) currentIndex = _currentIndex
                         onActiveFocusChanged: if (activeFocus && currentIndex >= 0)
                             children[currentIndex].forceActiveFocus()
                         on_CurrentIndexChanged: {
                             if (count > 0) {
-                                if (_currentIndex >= 0 && _currentIndex < count) {
+                                if (_currentIndex >= count && tabbar.model[_currentIndex].link) {
+                                    Qt.openUrlExternally(tabbar.model[_currentIndex].link);
+                                } else if (_currentIndex >= 0) {
                                     currentIndex = _currentIndex;
+                                    SettingsCpp.setLastActiveTabIndex(currentIndex);
                                 }
                             }
                         }
@@ -751,12 +751,6 @@ Item {
                                         }
                                     }
                                 }
-                            }
-                        }
-                        // Abratel: dial screen (stack index 4, shown by the first tab)
-                        Loader {
-                            active: mainStackLayout.currentIndex === 4
-                            sourceComponent: DialPage {
                             }
                         }
 

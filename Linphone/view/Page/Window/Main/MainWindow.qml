@@ -1,3 +1,4 @@
+import QtCore
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Window
@@ -15,14 +16,46 @@ AbstractWindow {
 	property bool firstConnection: true
     property int initialWidth
     property int initialHeight
+    // Abratel Phone: small tool window in the MicroSIP style (plain logical pixels), it remembers where it was.
+    width: 300
+    height: 520
+    minimumWidth: 280
+    minimumHeight: 440
+    maximumWidth: 420
+    maximumHeight: 760
+    Settings {
+        id: windowStore
+        category: "abratel-window"
+        property int winX: -1
+        property int winY: -1
+        property int winW: 300
+        property int winH: 520
+    }
+    property bool geometryReady: false
+    function storeGeometry() {
+        if (!geometryReady || visibility !== Window.Windowed) return
+        windowStore.winX = x
+        windowStore.winY = y
+        windowStore.winW = width
+        windowStore.winH = height
+    }
+    onXChanged: storeGeometry()
+    onYChanged: storeGeometry()
+    onWidthChanged: storeGeometry()
+    onHeightChanged: storeGeometry()
     Component.onCompleted: {
+        width = Math.max(minimumWidth, Math.min(maximumWidth, windowStore.winW))
+        height = Math.max(minimumHeight, Math.min(maximumHeight, windowStore.winH))
+        var known = windowStore.winX >= 0 && windowStore.winY >= 0
+                    && windowStore.winX + 80 < Screen.desktopAvailableWidth && windowStore.winY + 80 < Screen.desktopAvailableHeight
+        x = known ? windowStore.winX : Math.max(0, Math.round((Screen.desktopAvailableWidth - width) / 2))
+        y = known ? windowStore.winY : Math.max(0, Math.round((Screen.desktopAvailableHeight - height) / 2))
         initialWidth = width
         initialHeight = height
+        geometryReady = true
     }
 
 	color: DefaultStyle.grey_0
-    minimumWidth: Utils.getSizeWithScreenRatio(1020)
-    minimumHeight: Utils.getSizeWithScreenRatio(700)
 
 	signal callCreated()
 	property var accountProxy
@@ -200,10 +233,10 @@ AbstractWindow {
 			Image {
 				anchors.centerIn: parent
 				source: AppIcons.splashscreenLogo
-                sourceSize.width: Utils.getSizeWithScreenRatio(395)
-                sourceSize.height: Utils.getSizeWithScreenRatio(395)
-                width: Utils.getSizeWithScreenRatio(395)
-                height: Utils.getSizeWithScreenRatio(395)
+                sourceSize.width: Math.min(160, mainWindow.width * 0.6)
+                sourceSize.height: Math.min(160, mainWindow.width * 0.6)
+                width: Math.min(160, mainWindow.width * 0.6)
+                height: Math.min(160, mainWindow.width * 0.6)
 			}
 		}
 	}
@@ -230,10 +263,10 @@ AbstractWindow {
 				id: logoImage
 				anchors.centerIn: parent
 				source: AppIcons.splashscreenLogo
-                sourceSize.width: Utils.getSizeWithScreenRatio(395)
-                sourceSize.height: Utils.getSizeWithScreenRatio(395)
-                width: Utils.getSizeWithScreenRatio(395)
-                height: Utils.getSizeWithScreenRatio(395)
+                sourceSize.width: Math.min(160, mainWindow.width * 0.6)
+                sourceSize.height: Math.min(160, mainWindow.width * 0.6)
+                width: Math.min(160, mainWindow.width * 0.6)
+                height: Math.min(160, mainWindow.width * 0.6)
 			}
 			ColumnLayout {
 				anchors.top: logoImage.bottom
@@ -347,7 +380,7 @@ AbstractWindow {
 	}
 	Component {
 		id: mainPage
-		MainLayout {
+		AbratelMainLayout {
 			id: mainLayout
 			objectName: "mainPage"
 			onAddAccountRequest: goToLogin()

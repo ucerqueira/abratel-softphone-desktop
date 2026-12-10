@@ -4437,14 +4437,6 @@ Expiração: %1</translation>
 <context>
     <name>MainLayout</name>
     <message>
-        <source>abratel_bottom_navigation_dial_label</source>
-        <translation>Discar</translation>
-    </message>
-    <message>
-        <source>abratel_bottom_navigation_history_label</source>
-        <translation>Histórico</translation>
-    </message>
-    <message>
         <location filename="../../view/Page/Layout/Main/MainLayout.qml" line="142"/>
         <source>bottom_navigation_calls_label</source>
         <extracomment>&quot;Appels&quot;</extracomment>
@@ -8182,25 +8174,6 @@ Failed to create 1-1 conversation with %1 !</extracomment>
     </message>
 </context>
 <context>
-    <name>DialPage</name>
-    <message>
-        <source>abratel_dial_call</source>
-        <translation>Ligar</translation>
-    </message>
-    <message>
-        <source>abratel_dial_erase</source>
-        <translation>Apagar</translation>
-    </message>
-    <message>
-        <source>abratel_dial_number_placeholder</source>
-        <translation>Digite o número</translation>
-    </message>
-    <message>
-        <source>abratel_dial_number_accessible_name</source>
-        <translation>Número</translation>
-    </message>
-</context>
-<context>
     <name>ActivationPage</name>
     <message>
         <source>abratel_activation_title</source>
@@ -8217,6 +8190,193 @@ Failed to create 1-1 conversation with %1 !</extracomment>
     <message>
         <source>abratel_activation_button</source>
         <translation>Ativar</translation>
+    </message>
+</context>
+<context>
+    <name>AbratelMainLayout</name>
+    <message>
+        <source>abratel_call_answer</source>
+        <translation>Atender</translation>
+    </message>
+    <message>
+        <source>abratel_call_calling</source>
+        <translation>Chamando...</translation>
+    </message>
+    <message>
+        <source>abratel_call_decline</source>
+        <translation>Recusar</translation>
+    </message>
+    <message>
+        <source>abratel_call_ended</source>
+        <translation>Chamada encerrada</translation>
+    </message>
+    <message>
+        <source>abratel_call_hangup</source>
+        <translation>Desligar</translation>
+    </message>
+    <message>
+        <source>abratel_call_held_by_remote</source>
+        <translation>Em espera pelo outro lado</translation>
+    </message>
+    <message>
+        <source>abratel_call_hold</source>
+        <translation>Espera</translation>
+    </message>
+    <message>
+        <source>abratel_call_incoming</source>
+        <translation>Chamada recebida</translation>
+    </message>
+    <message>
+        <source>abratel_call_keypad</source>
+        <translation>Teclado</translation>
+    </message>
+    <message>
+        <source>abratel_call_mute</source>
+        <translation>Mudo</translation>
+    </message>
+    <message>
+        <source>abratel_call_on_hold</source>
+        <translation>Em espera</translation>
+    </message>
+    <message>
+        <source>abratel_call_ringing</source>
+        <translation>Tocando...</translation>
+    </message>
+    <message>
+        <source>abratel_call_transfer</source>
+        <translation>Transferir</translation>
+    </message>
+    <message>
+        <source>abratel_call_transfer_to</source>
+        <translation>Transferir para (número)</translation>
+    </message>
+    <message>
+        <source>abratel_cancel</source>
+        <translation>Cancelar</translation>
+    </message>
+    <message>
+        <source>abratel_contact_delete</source>
+        <translation>Excluir</translation>
+    </message>
+    <message>
+        <source>abratel_contact_name</source>
+        <translation>Nome</translation>
+    </message>
+    <message>
+        <source>abratel_contact_new</source>
+        <translation>Novo contato</translation>
+    </message>
+    <message>
+        <source>abratel_contact_number</source>
+        <translation>Número</translation>
+    </message>
+    <message>
+        <source>abratel_contact_save</source>
+        <translation>Salvar</translation>
+    </message>
+    <message>
+        <source>abratel_contacts_empty</source>
+        <translation>Nenhum contato</translation>
+    </message>
+    <message>
+        <source>abratel_dial_call</source>
+        <translation>Ligar</translation>
+    </message>
+    <message>
+        <source>abratel_dial_erase</source>
+        <translation>Apagar</translation>
+    </message>
+    <message>
+        <source>abratel_history_empty</source>
+        <translation>Nenhuma chamada</translation>
+    </message>
+    <message>
+        <source>abratel_history_incoming</source>
+        <translation>Recebida</translation>
+    </message>
+    <message>
+        <source>abratel_history_missed</source>
+        <translation>Perdida</translation>
+    </message>
+    <message>
+        <source>abratel_history_outgoing</source>
+        <translation>Feita</translation>
+    </message>
+    <message>
+        <source>abratel_menu_accessible_name</source>
+        <translation>Menu</translation>
+    </message>
+    <message>
+        <source>abratel_menu_help</source>
+        <translation>Ajuda</translation>
+    </message>
+    <message>
+        <source>abratel_menu_quit</source>
+        <translation>Sair</translation>
+    </message>
+    <message>
+        <source>abratel_menu_settings</source>
+        <translation>Configurações</translation>
+    </message>
+    <message>
+        <source>abratel_number_accessible_name</source>
+        <translation>Número</translation>
+    </message>
+    <message>
+        <source>abratel_number_placeholder</source>
+        <translation>Digite o número</translation>
+    </message>
+    <message>
+        <source>abratel_ok</source>
+        <translation>OK</translation>
+    </message>
+    <message>
+        <source>abratel_status_connected</source>
+        <translation>Conectado</translation>
+    </message>
+    <message>
+        <source>abratel_status_connecting</source>
+        <translation>Conectando...</translation>
+    </message>
+    <message>
+        <source>abratel_status_disconnected</source>
+        <translation>Desconectado</translation>
+    </message>
+    <message>
+        <source>abratel_status_extension</source>
+        <translation>Ramal %1</translation>
+    </message>
+    <message>
+        <source>abratel_status_failed</source>
+        <translation>Sem conexão</translation>
+    </message>
+    <message>
+        <source>abratel_tab_contacts</source>
+        <translation>Contatos</translation>
+    </message>
+    <message>
+        <source>abratel_tab_dial</source>
+        <translation>Discar</translation>
+    </message>
+    <message>
+        <source>abratel_tab_history</source>
+        <translation>Histórico</translation>
+    </message>
+    <message>
+        <source>abratel_toggle_auto_answer</source>
+        <translation>Atender sozinho</translation>
+    </message>
+    <message>
+        <source>abratel_toggle_dnd</source>
+        <translation>Não perturbe</translation>
+    </message>
+    <message>
+        <source>abratel_volume_microphone</source>
+        <translation>Volume do microfone</translation>
+    </message>
+    <message>
+        <source>abratel_volume_speaker</source>
+        <translation>Volume do alto-falante</translation>
     </message>
 </context>
 </TS>

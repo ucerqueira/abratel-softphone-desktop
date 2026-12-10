@@ -54,7 +54,8 @@ ApplicationWindow {
             // For C++, requestDialog need to be call directly
             onAccepted: requestDialog ? requestDialog.result(1) : callback(1)
             onRejected: requestDialog ? requestDialog.result(0) : callback(0)
-            width: Utils.getSizeWithScreenRatio(title.length === 0 ? 278 : 637)
+            // Abratel: never wider than the (compact) window
+            width: Math.min(mainWindow.width - 16, Utils.getSizeWithScreenRatio(title.length === 0 ? 278 : 637))
         }
     }
 

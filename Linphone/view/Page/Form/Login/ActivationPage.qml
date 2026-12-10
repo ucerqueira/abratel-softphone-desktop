@@ -25,15 +25,15 @@ Rectangle {
 
 	ColumnLayout {
 		anchors.centerIn: parent
-		width: Math.min(parent.width - Utils.getSizeWithScreenRatio(80), Utils.getSizeWithScreenRatio(520))
-		spacing: Utils.getSizeWithScreenRatio(20)
+		width: Math.min(parent.width - 32, 520)
+		spacing: 14
 
 		Image {
 			Layout.alignment: Qt.AlignHCenter
-			Layout.preferredWidth: Utils.getSizeWithScreenRatio(140)
-			Layout.preferredHeight: Utils.getSizeWithScreenRatio(140)
-			sourceSize.width: Utils.getSizeWithScreenRatio(140)
-			sourceSize.height: Utils.getSizeWithScreenRatio(140)
+			Layout.preferredWidth: 96
+			Layout.preferredHeight: 96
+			sourceSize.width: 96
+			sourceSize.height: 96
 			fillMode: Image.PreserveAspectFit
 			source: AppIcons.splashscreenLogo
 		}
@@ -44,7 +44,8 @@ Rectangle {
 			//: "Ativar o %1"
 			text: qsTr("abratel_activation_title").arg(applicationName)
 			color: DefaultStyle.main2_700
-			font.pixelSize: Utils.getSizeWithScreenRatio(28)
+			font.pixelSize: 20
+			wrapMode: Text.WordWrap
 			font.weight: 700
 		}
 		Text {
@@ -54,16 +55,16 @@ Rectangle {
 			//: "Abra neste computador o link de ativação gerado no portal da Abratel, ou cole o link abaixo."
 			text: qsTr("abratel_activation_message")
 			color: DefaultStyle.main2_600
-			font.pixelSize: Utils.getSizeWithScreenRatio(15)
+			font.pixelSize: 13
 		}
 		Control.TextField {
 			id: linkField
 			Layout.fillWidth: true
-			Layout.preferredHeight: Utils.getSizeWithScreenRatio(49)
+			Layout.preferredHeight: 36
 			leftPadding: Utils.getSizeWithScreenRatio(15)
 			rightPadding: Utils.getSizeWithScreenRatio(15)
 			verticalAlignment: TextInput.AlignVCenter
-			font.pixelSize: Utils.getSizeWithScreenRatio(14)
+			font.pixelSize: 13
 			color: DefaultStyle.main2_700
 			//: "Link de ativação"
 			placeholderText: qsTr("abratel_activation_link_placeholder")
@@ -81,7 +82,7 @@ Rectangle {
 		}
 		BigButton {
 			Layout.alignment: Qt.AlignHCenter
-			Layout.preferredWidth: Utils.getSizeWithScreenRatio(220)
+			Layout.preferredWidth: 160
 			enabled: linkField.text.trim().length > 0
 			style: ButtonStyle.main
 			//: "Ativar"

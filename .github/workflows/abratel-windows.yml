@@ -205,11 +205,19 @@ jobs:
             [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint d, UIntPtr e);
           }
           "@
-          function Shot($name) {
+          function Shot($name, $p) {
+            # recorta na janela do app (com folga) para a foto ficar legivel; sem janela, a tela inteira
             $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
-            $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            $x = $b.Left; $y = $b.Top; $w = $b.Width; $h = $b.Height
+            $r = New-Object W+RECT
+            if ($p) { $p.Refresh() }
+            if ($p -and $p.MainWindowHandle -ne [IntPtr]::Zero -and [W]::GetWindowRect($p.MainWindowHandle, [ref]$r)) {
+              $x = [Math]::Max($b.Left, $r.L - 12); $y = [Math]::Max($b.Top, $r.T - 12)
+              $w = [Math]::Min($b.Width - $x, $r.R - $r.L + 24); $h = [Math]::Min($b.Height - $y, $r.B - $r.T + 24)
+            }
+            $bmp = New-Object System.Drawing.Bitmap $w, $h
             $g = [System.Drawing.Graphics]::FromImage($bmp)
-            $g.CopyFromScreen($b.Left, $b.Top, 0, 0, $bmp.Size)
+            $g.CopyFromScreen($x, $y, 0, 0, $bmp.Size)
             $bmp.Save((Join-Path (Resolve-Path shots) "$name.png"))
             $g.Dispose(); $bmp.Dispose()
           }
@@ -220,37 +228,47 @@ jobs:
             $p.Refresh()
             return $p
           }
+          function Rect($p) {
+            $r = New-Object W+RECT
+            $p.Refresh()
+            if ($p.MainWindowHandle -ne [IntPtr]::Zero -and [W]::GetWindowRect($p.MainWindowHandle, [ref]$r)) { return $r }
+            return $null
+          }
           "Tela: $([System.Windows.Forms.SystemInformation]::VirtualScreen)"
-          # 1) primeira execucao, idioma do sistema do runner
+          # 1) primeira execucao, idioma do sistema do runner: tela de ativacao no tamanho padrao da janela
           $p = Run 'run1' 45
-          Shot '1-primeira-execucao'
-          "run1: saiu=$($p.HasExited) janela=$($p.MainWindowHandle)"
+          Shot '1-ativacao-en' $p
+          $r = Rect $p; if ($r) { "run1 janela: $($r.L),$($r.T) - $($r.R),$($r.B)  ($($r.R - $r.L) x $($r.B - $r.T))" }
           Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 3
           $rc = Get-ChildItem "$env:LOCALAPPDATA", "$env:APPDATA" -Recurse -Filter linphonerc -ErrorAction SilentlyContinue | Where-Object { $_.FullName -match 'abratel' } | Select-Object -First 1
           "linphonerc: $($rc.FullName)"
-          Get-ChildItem "$env:LOCALAPPDATA\abratel-softphone" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 30 | ForEach-Object { $_.FullName }
           # 2) em portugues, ainda sem conta
           $env:LINPHONE_FORCE_LANGUAGE = 'pt_BR'
           $p = Run 'run2' 35
-          Shot '2-ativacao-pt'
+          Shot '2-ativacao-pt' $p
           Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 3
-          # 3) conta ficticia, sem registro: abre na tela principal
+          # 3) conta ficticia (ramal 928, sem registro): janela principal no tamanho padrao, cada aba, menu e uma chamada
           if ($rc) {
-            $seed = "[sip]`ndefault_proxy=0`n`n[proxy_0]`nreg_proxy=<sip:pbx.invalid;transport=tcp>`nreg_identity=`"Teste CI`" <sip:1001@pbx.invalid>`nreg_sendregister=0`n"
+            $seed = "[sip]`ndefault_proxy=0`n`n[proxy_0]`nreg_proxy=<sip:pbx.invalid;transport=tcp>`nreg_identity=`"Teste CI`" <sip:928@pbx.invalid>`nreg_sendregister=0`n"
             [IO.File]::WriteAllText($rc.FullName, $seed)
             $p = Run 'run3' 40
-            # maximiza: a tela do runner (1024x768) e menor que a janela minima e a barra inferior ficava atras da barra de tarefas
-            if ($p.MainWindowHandle -ne [IntPtr]::Zero) { [W]::ShowWindow($p.MainWindowHandle, 3) | Out-Null; Start-Sleep 4 }
-            Shot '3-discar'
-            $r = New-Object W+RECT
-            if ($p.MainWindowHandle -ne [IntPtr]::Zero -and [W]::GetWindowRect($p.MainWindowHandle, [ref]$r)) {
-              "janela: $($r.L),$($r.T) - $($r.R),$($r.B)"
+            Shot '3-discar' $p
+            $r = Rect $p
+            if ($r) {
+              "janela: $($r.L),$($r.T) - $($r.R),$($r.B)  ($($r.R - $r.L) x $($r.B - $r.T))"
               [W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null
-              $w = $r.R - $r.L; $y = $r.B - 45
-              Click ($r.L + [int]($w * 0.5)) $y; Start-Sleep 6; Shot '4-contatos'
-              Click ($r.L + [int]($w * 0.84)) $y; Start-Sleep 6; Shot '5-historico'
-              Click ($r.L + [int]($w * 0.16)) $y; Start-Sleep 4
-              Click ($r.R - 60) ($r.T + 95); Start-Sleep 4; Shot '6-menu'
+              $w = $r.R - $r.L
+              $yTab = $r.T + 31 + 46 + 15      # barra de titulo + campo do numero + meio da faixa das abas
+              Click ($r.L + [int]($w * 0.5)) $yTab; Start-Sleep 5; Shot '4-contatos' $p
+              Click ($r.L + [int]($w * 0.84)) $yTab; Start-Sleep 5; Shot '5-historico' $p
+              Click ($r.L + [int]($w * 0.16)) $yTab; Start-Sleep 3
+              Click ($r.R - 32) ($r.T + 31 + 24); Start-Sleep 3; Shot '6-menu' $p
+              [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1
+              # chamada para um numero qualquer (nao ha servidor: so para ver o painel de chamada dentro da janela)
+              Click ($r.L + [int]($w * 0.4)) ($r.T + 31 + 24); Start-Sleep 1
+              [System.Windows.Forms.SendKeys]::SendWait('4004'); Start-Sleep 1; Shot '7-numero-digitado' $p
+              [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep -Milliseconds 1500; Shot '8-em-chamada' $p
+              Start-Sleep 12; Shot '9-depois-da-chamada' $p
             }
             Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
           }

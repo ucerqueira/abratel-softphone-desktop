@@ -1390,6 +1390,8 @@ QQuickWindow *App::getCallsWindow() {
 
 QQuickWindow *App::getOrCreateCallsWindow(QVariant callGui) {
 	mustBeInMainThread(getClassName());
+	// Abratel Phone: calls are shown inside the compact main window (AbratelMainLayout), there is no calls window.
+	if (mMainWindow) return mMainWindow;
 	if (!mCallsWindow) {
 		const QUrl callUrl("qrc:/qt/qml/Linphone/view/Page/Window/Call/CallsWindow.qml");
 
