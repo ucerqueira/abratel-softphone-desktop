@@ -117,6 +117,7 @@ jobs:
           foreach ($t in 'sh','bash','make') { if ((Get-Command $t).Source -notmatch 'msys64') { throw "$t nao e o do MSYS2" } }
           foreach ($t in 'doxygen','nasm','yasm','perl','sh','makensis') { if (-not (Get-Command $t -ErrorAction SilentlyContinue)) { throw "$t nao encontrado" } }
 
+      # ENABLE_ADVANCED_IM=OFF nao liga no Windows (liblinphone.dll fica sem os simbolos do xerces - run 48462493139): fica ligado.
       - name: Configure
         run: |
           $root = (Get-Item $env:GITHUB_WORKSPACE).PSDrive.Root
@@ -143,7 +144,7 @@ jobs:
             -DENABLE_APP_PACKAGING=ON `
             -DENABLE_WINDOWS_MSI=OFF `
             -DENABLE_CRASH_HANDLER=OFF `
-            -DENABLE_VIDEO=OFF -DENABLE_AV1=OFF -DENABLE_LDAP=OFF -DENABLE_ADVANCED_IM=OFF -DENABLE_ZRTP=OFF `
+            -DENABLE_VIDEO=OFF -DENABLE_AV1=OFF -DENABLE_LDAP=OFF -DENABLE_LIME_X3DH=OFF -DENABLE_ZRTP=OFF `
             -DENABLE_GSM=OFF -DENABLE_BV16=OFF -DENABLE_BAUDOT=OFF -DENABLE_HIDAPI=OFF -DENABLE_TESTS_COMPONENT=OFF `
             -DENABLE_G729=ON 2>&1 | Tee-Object -FilePath "$build\configure.log"
           if ($LASTEXITCODE -ne 0) { Write-Host "::error::configure falhou ($LASTEXITCODE)"; exit 1 }
