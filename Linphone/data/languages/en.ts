@@ -1563,7 +1563,7 @@
     </message>
     <message>
         <source>abratel_settings_record_all_subtitle</source>
-        <translation>The recordings stay on this computer, in the folder %1</translation>
+        <translation>When off, you record only the calls you want, with the Record button of the call. The recordings stay on this computer, in the folder %1</translation>
     </message>
     <message>
         <source>abratel_settings_record_open_folder</source>
@@ -9272,6 +9272,34 @@ Error in the chat</extracomment>
 </context>
 <context>
     <name>AbratelMainLayout</name>
+    <message>
+        <source>abratel_call_sent_digits</source>
+        <translation>Sent: %1</translation>
+    </message>
+    <message>
+        <source>abratel_call_sent_hint</source>
+        <translation>Type or click to send tones</translation>
+    </message>
+    <message>
+        <source>abratel_call_new_call</source>
+        <translation>New call</translation>
+    </message>
+    <message>
+        <source>abratel_call_new_call_to</source>
+        <translation>Call (number)</translation>
+    </message>
+    <message>
+        <source>abratel_call_record</source>
+        <translation>Record</translation>
+    </message>
+    <message>
+        <source>abratel_call_record_stop</source>
+        <translation>Stop recording</translation>
+    </message>
+    <message>
+        <source>abratel_call_record_saved</source>
+        <translation>Recording saved in the recordings folder</translation>
+    </message>
     <message>
         <source>abratel_transfer_give_up</source>
         <translation>Give up</translation>

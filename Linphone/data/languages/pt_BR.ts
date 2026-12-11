@@ -1434,6 +1434,38 @@
 <context>
     <name>CallSettingsLayout</name>
     <message>
+        <source>settings_calls_noise_suppressor_title</source>
+        <translation>Redução de ruído</translation>
+    </message>
+    <message>
+        <source>settings_calls_noise_suppressor_subtitle</source>
+        <translation>Remove o ruído de fundo indesejado</translation>
+    </message>
+    <message>
+        <source>settings_calls_auto_answer_title</source>
+        <translation>Atender as chamadas automaticamente</translation>
+    </message>
+    <message>
+        <source>settings_calls_auto_answer_subtitle</source>
+        <translation>As chamadas recebidas serão atendidas sozinhas</translation>
+    </message>
+    <message>
+        <source>settings_calls_call_view_in_background_title</source>
+        <translation>Manter a tela da chamada em segundo plano</translation>
+    </message>
+    <message>
+        <source>settings_calls_call_view_in_background_subtitle</source>
+        <translation>A janela não é trazida para a frente quando há uma chamada</translation>
+    </message>
+    <message>
+        <source>settings_calls_hid_title</source>
+        <translation>Controle de chamadas pelo headset USB/HID</translation>
+    </message>
+    <message>
+        <source>settings_calls_hid_subtitle</source>
+        <translation>Permite atender, desligar e silenciar pelos botões de um headset USB/HID</translation>
+    </message>
+    <message>
         <source>abratel_settings_always_on_top_title</source>
         <translation>Manter a janela sempre visível</translation>
     </message>
@@ -1447,7 +1479,7 @@
     </message>
     <message>
         <source>abratel_settings_record_all_subtitle</source>
-        <translation>As gravações ficam neste computador, na pasta %1</translation>
+        <translation>Desligado, você grava só as chamadas que quiser, pelo botão Gravar da chamada. As gravações ficam neste computador, na pasta %1</translation>
     </message>
     <message>
         <source>abratel_settings_record_open_folder</source>
@@ -4089,6 +4121,10 @@ Expiração: %1</translation>
 <context>
     <name>HelpPage</name>
     <message>
+        <source>back_previous_menu_accessible_name</source>
+        <translation>Voltar ao menu anterior</translation>
+    </message>
+    <message>
         <location filename="../../view/Page/Main/Help/HelpPage.qml" line="40"/>
         <source>help_title</source>
         <extracomment>&quot;Aide&quot;</extracomment>
@@ -5123,6 +5159,10 @@ Expiração: %1</translation>
 <context>
     <name>MultimediaSettings</name>
     <message>
+        <source>microphone_level_accessible_name</source>
+        <translation>Nível do microfone</translation>
+    </message>
+    <message>
         <location filename="../../view/Control/Form/Settings/MultimediaSettings.qml" line="45"/>
         <location filename="../../view/Control/Form/Settings/MultimediaSettings.qml" line="60"/>
         <source>multimedia_settings_ringer_title</source>
@@ -6122,6 +6162,22 @@ Para habilitá-las em um projeto comercial, por favor, entre em contato conosco.
 </context>
 <context>
     <name>SettingsPage</name>
+    <message>
+        <source>contact_editor_popup_abort_confirmation_title</source>
+        <translation>Alterações não salvas</translation>
+    </message>
+    <message>
+        <source>contact_editor_popup_abort_confirmation_message</source>
+        <translation>Há alterações não salvas. Se você sair desta página, elas serão perdidas. Deseja salvar antes de continuar?</translation>
+    </message>
+    <message>
+        <source>contact_editor_dialog_abort_confirmation_do_not_save</source>
+        <translation>Não salvar</translation>
+    </message>
+    <message>
+        <source>contact_editor_dialog_abort_confirmation_save</source>
+        <translation>Salvar</translation>
+    </message>
     <message>
         <location filename="../../view/Page/Form/Settings/SettingsPage.qml" line="12"/>
         <source>settings_title</source>
@@ -8222,6 +8278,34 @@ Failed to create 1-1 conversation with %1 !</extracomment>
 </context>
 <context>
     <name>AbratelMainLayout</name>
+    <message>
+        <source>abratel_call_sent_digits</source>
+        <translation>Enviado: %1</translation>
+    </message>
+    <message>
+        <source>abratel_call_sent_hint</source>
+        <translation>Digite ou clique para enviar tons</translation>
+    </message>
+    <message>
+        <source>abratel_call_new_call</source>
+        <translation>Nova chamada</translation>
+    </message>
+    <message>
+        <source>abratel_call_new_call_to</source>
+        <translation>Ligar para (número)</translation>
+    </message>
+    <message>
+        <source>abratel_call_record</source>
+        <translation>Gravar</translation>
+    </message>
+    <message>
+        <source>abratel_call_record_stop</source>
+        <translation>Parar gravação</translation>
+    </message>
+    <message>
+        <source>abratel_call_record_saved</source>
+        <translation>Gravação salva na pasta das gravações</translation>
+    </message>
     <message>
         <source>abratel_transfer_give_up</source>
         <translation>Desistir</translation>

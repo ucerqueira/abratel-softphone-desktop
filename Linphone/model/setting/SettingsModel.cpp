@@ -596,7 +596,7 @@ int SettingsModel::getEchoCancellationCalibration() const {
 
 bool SettingsModel::getAutomaticallyRecordCallsEnabled() const {
 	mustBeInLinphoneThread(log().arg(Q_FUNC_INFO));
-	return !!mConfig->getInt(UiSection, "automatically_record_calls", 1); // Abratel: on by default
+	return !!mConfig->getInt(UiSection, "automatically_record_calls", 0); // Abratel: off by default (the user chooses)
 }
 
 void SettingsModel::setAutomaticallyRecordCallsEnabled(bool enabled) {

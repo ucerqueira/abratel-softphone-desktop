@@ -6,6 +6,9 @@ e responde 200 ao resto. Serve so para o app mostrar "Conectado" e o painel de c
 Tambem serve a lista de contatos da empresa em http://127.0.0.1:5067/contatos.json (abratel_contacts_url), mostra as
 linhas telephone-event do SDP de cada INVITE e conta os tons RFC 2833 (telephone-event) que chegam por RTP na porta
 40000. Nao e usado no produto.
+
+A lista de contatos pede atualizacao a cada 60 s ("atualizar_seg") e MUDA sozinha 120 s depois do primeiro download
+(entra o ramal 932, sai o 930), para o teste ver a lista se atualizar no app sem ninguem pedir.
 """
 import http.server
 import json
@@ -26,17 +29,27 @@ CONTATOS = {"versao": 1, "empresa": "Empresa de Teste", "contatos": [
     {"nome": "Carla Financeiro", "ramal": "930", "telefone": "", "whatsapp": "11999990930", "email": ""},
     {"nome": "", "ramal": "999"},
 ]}
+# depois de 120 s: ramal novo (932) e um que saiu (930)
+CONTATOS_V2 = {"versao": 2, "empresa": "Empresa de Teste", "contatos": [c for c in CONTATOS["contatos"] if c["ramal"] != "930"]
+               + [{"nome": "Daniel Novo", "ramal": "932", "email": "daniel@exemplo.com.br"}]}
+for lista in (CONTATOS, CONTATOS_V2):
+    lista["atualizar_seg"] = 60
+primeiro_get = [0.0]
 
 
 class Contatos(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
-        body = json.dumps(CONTATOS).encode()
+        if not primeiro_get[0]:
+            primeiro_get[0] = time.time()
+        lista = CONTATOS_V2 if time.time() - primeiro_get[0] >= 120 else CONTATOS
+        body = json.dumps(lista).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
-        print(time.strftime("%H:%M:%S"), "HTTP GET", self.path, flush=True)
+        print(time.strftime("%H:%M:%S"), "HTTP GET", self.path, "-> lista versao %d, ramais %s" % (
+            lista["versao"], ",".join(c["ramal"] for c in lista["contatos"] if c.get("nome"))), flush=True)
 
     def log_message(self, *args):
         pass

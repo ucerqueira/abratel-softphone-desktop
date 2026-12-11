@@ -99,6 +99,15 @@ void CoreModel::start() {
 	// Abratel: DTMF is sent by RFC 2833 unless the user chose SIP INFO in Settings (never both, never none)
 	if (mCore->getUseInfoForDtmf() && mCore->getUseRfc2833ForDtmf()) mCore->setUseInfoForDtmf(false);
 	if (!mCore->getUseInfoForDtmf() && !mCore->getUseRfc2833ForDtmf()) mCore->setUseRfc2833ForDtmf(true);
+	// Abratel 6.2.5.7: recording is the user's choice. 6.2.5.6 had "Gravar todas as chamadas" on by default and wrote
+	// that default into the config on any save, so it cannot be told apart from a choice: it is turned off once
+	// (whoever wants every call recorded turns the switch on again in Settings, and from then on it is kept).
+	if (!config->getInt(SettingsModel::UiSection, "abratel_record_choice", 0)) {
+		config->setInt(SettingsModel::UiSection, "automatically_record_calls", 0);
+		config->setInt(SettingsModel::UiSection, "abratel_record_choice", 1);
+		config->sync();
+		lInfo() << log().arg("Abratel: automatic call recording turned off once (now the user's choice)");
+	}
 	migrate();
 	setPathAfterStart();
 	if (SettingsModel::clearLocalLdapFriendsUponStartup(config)) {

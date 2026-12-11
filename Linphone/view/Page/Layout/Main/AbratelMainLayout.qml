@@ -17,11 +17,20 @@ Item {
 	signal addAccountRequest
 	signal callCreated
 	signal accountRemoved
-	function goToNewCall() { tabs.currentIndex = 0 }
-	function goToCallHistory() { tabs.currentIndex = 2 }
-	function displayContactPage(contactAddress) { tabs.currentIndex = 1 }
+	function goToNewCall() { showTab(0) }
+	function goToCallHistory() { showTab(2) }
+	function displayContactPage(contactAddress) { showTab(1) }
+	// Going to a tab (click on Discar / Contatos / Histórico, or asked by the app) always shows that tab: the panels
+	// that cover the tabs (Contas, Atalhos) are closed. What was being typed in them and not saved is dropped,
+	// like their "Fechar" / "Cancelar".
+	function showTab(index) {
+		accountsPanel.visible = false
+		shortcutsPanel.visible = false
+		tabs.currentIndex = index
+		grabFocus()
+	}
 	function createContact(name, address) {
-		tabs.currentIndex = 1
+		showTab(1)
 		contactForm.show(name, UtilsCpp.getUsername(address))
 	}
 	function displayChatPage(contactAddress) {}
@@ -38,6 +47,9 @@ Item {
 	readonly property color cKey: DefaultStyle.grey_100
 	readonly property color cGreen: DefaultStyle.success_500_main
 	readonly property color cRed: DefaultStyle.danger_500_main
+	// row under the mouse / highlighted row of our drop-down lists: light blue-grey with the normal dark text
+	// (fixed colours, never the system palette: its "highlighted text" is white and vanished on the light row)
+	readonly property color cPick: DefaultStyle.main2_200
 	readonly property int pad: 8
 
 	// --- Account / status ---
@@ -160,9 +172,14 @@ Item {
 	}
 	property var activeShortcuts: allShortcuts.filter(function (x) { return x.ativo && x.nome.length > 0 && x.numero.length > 0 })
 	property var dtmfShortcuts: activeShortcuts.filter(function (x) { return x.tipo === "dtmf" })
+	// tones sent during the current call(s), shown on the call card ("Enviado: 12#")
+	property string sentDigits: ""
+	// number field of the call card that is open (transfer / new call): what is typed goes to it, not out as DTMF
+	property var callInput: null
 	function sendTones(call, digits) {
 		if (call && call.core && call.core.dtmfSendable) {
 			call.core.lSendDtmf(digits)
+			sentDigits = (sentDigits + digits).slice(-64)
 			return true
 		}
 		return false
@@ -255,11 +272,26 @@ Item {
 	function removeOwnContact(ramal) {
 		recentStore.ownContacts = JSON.stringify(ownContacts.filter(function (c) { return c.ramal !== ramal }))
 	}
-	// Company contacts: GET on the URL that came with the activation ([ui] abratel_contacts_url), at each start,
-	// when the URL arrives and on "Atualizar". No URL or a failed download: nothing changes, nothing is shown
-	// (only the manual "Atualizar" tells the result).
+	// Company contacts: GET on the URL that came with the activation ([ui] abratel_contacts_url):
+	//   - at each start and when the URL arrives;
+	//   - every 30 minutes while the app is open (the list may carry "atualizar_seg": N to ask for another interval);
+	//   - when the Contatos tab is opened and the last download is older than 5 minutes;
+	//   - on "Atualizar".
+	// A good download replaces the whole company list (new extensions appear, removed ones go away). What the user
+	// did is kept apart and is never touched by it: hidden contacts (hiddenContacts, by extension), shortcuts
+	// (copies of name + number) and the user's own contacts. No URL or a failed download: the last good list stays
+	// and nothing is shown (only the manual "Atualizar" tells the result).
 	property bool contactsLoading: false
-	function fetchContacts(manual) {
+	property double contactsFetchedAt: 0      // last download attempt that ended (ms), good or not
+	property int contactsRefreshSeconds: 1800
+	readonly property int contactsTabSeconds: Math.min(300, Math.floor(contactsRefreshSeconds / 2))
+	Timer {
+		interval: mainItem.contactsRefreshSeconds * 1000
+		repeat: true
+		running: true
+		onTriggered: mainItem.fetchContacts(false, "periódico")
+	}
+	function fetchContacts(manual, why) {
 		var url = String(SettingsCpp.abratelContactsUrl || "").trim()
 		if (url.toLowerCase().indexOf("https://") !== 0 && url.toLowerCase().indexOf("http://") !== 0) {
 			if (manual)
@@ -275,19 +307,27 @@ Item {
 			if (xhr.readyState !== XMLHttpRequest.DONE)
 				return
 			mainItem.contactsLoading = false
+			mainItem.contactsFetchedAt = Date.now()
 			var ok = false
 			if (xhr.status === 200) {
 				try {
 					var data = JSON.parse(xhr.responseText)
 					if (data && Array.isArray(data.contatos)) {
-						recentStore.serverContacts = JSON.stringify(mainItem.cleanContacts(data.contatos))
-						recentStore.serverCompany = String(data.empresa || "")
+						// (written only when something changed: the list on the screen is not rebuilt for nothing)
+						var text = JSON.stringify(mainItem.cleanContacts(data.contatos))
+						if (text !== recentStore.serverContacts)
+							recentStore.serverContacts = text
+						if (String(data.empresa || "") !== recentStore.serverCompany)
+							recentStore.serverCompany = String(data.empresa || "")
+						var every = parseInt(data.atualizar_seg)
+						mainItem.contactsRefreshSeconds = every >= 30 && every <= 86400 ? every : 1800
 						ok = true
 					}
 				} catch (e) {
 				}
 			}
-			console.info("[Abratel] contatos da empresa:", ok ? mainItem.serverContacts.length + " contato(s)" : "falhou, HTTP " + xhr.status)
+			console.info("[Abratel] contatos da empresa (" + (why || (manual ? "Atualizar" : "início")) + "):",
+						 ok ? mainItem.serverContacts.length + " contato(s)" : "falhou, HTTP " + xhr.status + ", fica a lista anterior")
 			if (manual) {
 				if (ok)
 					//: "Contatos atualizados"
@@ -299,23 +339,26 @@ Item {
 		}
 		xhr.open("GET", url)
 		xhr.setRequestHeader("Accept", "application/json")
+		xhr.setRequestHeader("Cache-Control", "no-cache")
 		xhr.send()
 	}
 	Connections {
 		target: SettingsCpp
-		function onAbratelContactsUrlChanged() { mainItem.fetchContacts(false) }
+		function onAbratelContactsUrlChanged() { mainItem.fetchContacts(false, "endereço novo") }
 	}
 	// (right after the activation the URL may reach the settings a moment after this screen opens)
 	Timer {
 		interval: 8000
 		running: true
-		onTriggered: if (mainItem.serverContacts.length === 0) mainItem.fetchContacts(false)
+		onTriggered: if (mainItem.serverContacts.length === 0) mainItem.fetchContacts(false, "início, 2ª tentativa")
 	}
 
 	// --- Keyboard: typing anywhere goes to the number field (digits, * # +, Backspace, Enter = call);
 	//     during a call the digits are sent as DTMF. Text fields keep their own typing. ---
 	function grabFocus() {
-		if (callPanel.visible)
+		if (callPanel.visible && callInput)
+			callInput.forceActiveFocus()
+		else if (callPanel.visible)
 			callPanel.forceActiveFocus()
 		else if (accountsPanel.visible)
 			accountsPanel.forceActiveFocus()
@@ -331,8 +374,16 @@ Item {
 			return
 		var t = event.text
 		if (callPanel.visible) {
-			if (t.length === 1 && "0123456789*#".indexOf(t) >= 0 && sendTones(callsModel.currentCall, t))
+			if (t.length !== 1 || "0123456789*#+".indexOf(t) < 0)
+				return
+			if (callInput) {
+				// the transfer / new call field is open: the digit is for it, wherever the focus went
+				callInput.forceActiveFocus()
+				callInput.insert(callInput.cursorPosition, t)
 				event.accepted = true
+			} else if (t !== "+" && sendTones(callsModel.currentCall, t)) {
+				event.accepted = true
+			}
 			return
 		}
 		if (shortcutsPanel.visible || accountsPanel.visible)
@@ -365,8 +416,11 @@ Item {
 		}
 	}
 
-	// --- The window takes the height of its content (keypad + selectors + shortcuts), like MicroSIP ---
-	readonly property int wantedHeight: Math.max(440, 50 + 30 + dialColumn.implicitHeight + 2 * pad + 24)
+	// --- The window takes the height of its content (keypad + shortcuts + selectors), like MicroSIP. During a call
+	//     the number field is hidden and the window also has to fit the call card (keypad + buttons): it only grows
+	//     for it, and comes back when the call ends. ---
+	readonly property int wantedHeight: Math.max(440, 50 + 30 + dialColumn.implicitHeight + 2 * pad + 24,
+												 callPanel.visible ? Math.min(720, 30 + Math.ceil(callsView.contentHeight) + 2 * pad + 24) : 0)
 	function applyHeight() {
 		var w = mainItem.Window.window
 		if (!w)
@@ -678,6 +732,9 @@ Item {
 		property var devices: []
 		property var current: null
 		property bool refreshing: false
+		// the list is as wide as the two selectors together and opens upwards (the selectors are the last row)
+		property real listX: 0
+		property real listWidth: width
 		signal picked(var device)
 		// "WASAPI: Microfone (Realtek Audio)" -> "Microfone (Realtek Audio)"
 		function shortName(device) {
@@ -764,22 +821,23 @@ Item {
 				rightPadding: 8
 				text: box.shortName(deviceRow.modelData)
 				color: deviceRow.isCurrent ? DefaultStyle.main1_500_main : DefaultStyle.main2_700
-				font.pixelSize: 11
+				font.pixelSize: 12
 				font.weight: deviceRow.isCurrent ? 700 : 400
 				elide: Text.ElideRight
 				maximumLineCount: 1
 				verticalAlignment: Text.AlignVCenter
 			}
 			background: Rectangle {
-				color: deviceRow.highlighted || deviceRow.hovered ? DefaultStyle.grey_100 : DefaultStyle.grey_0
+				color: deviceRow.highlighted || deviceRow.hovered ? mainItem.cPick : DefaultStyle.grey_0
 			}
 		}
 		popup: Control.Popup {
 			popupType: Control.Popup.Item
-			y: box.height + 2
-			width: box.width
+			x: box.listX
+			y: -height - 2
+			width: box.listWidth
 			height: Math.min(Math.max(deviceList.contentHeight, 26), 134) + 2
-			margins: 4 // kept inside the window: opens upwards when there is no room below
+			margins: 4 // kept inside the window
 			padding: 1
 			// same call as the audio settings page: detects the devices plugged / unplugged since the last time
 			onAboutToShow: {
@@ -819,7 +877,9 @@ Item {
 		spacing: 0
 
 		// --- Number field (combo with the recent numbers) + menu ---
+		// (hidden during a call: in conversation the keyboard sends DTMF, and transfer / new call have their own field)
 		RowLayout {
+			visible: !callPanel.visible
 			Layout.fillWidth: true
 			Layout.fillHeight: false
 			Layout.margins: mainItem.pad
@@ -841,6 +901,37 @@ Item {
 				onAccepted: mainItem.dial(editText)
 				onActivated: (index) => { editText = mainItem.recentList[index] }
 				popup.popupType: Control.Popup.Item
+				// list of the recent numbers with fixed colours (the default row of the style writes the highlighted
+				// row with the "highlighted text" colour of the system, white: it vanished on the light row)
+				popup.background: Rectangle {
+					radius: 6
+					color: DefaultStyle.grey_0
+					border.width: 1
+					border.color: mainItem.cLine
+				}
+				delegate: Control.ItemDelegate {
+					id: recentRow
+					required property var modelData
+					required property int index
+					width: ListView.view ? ListView.view.width : numberBox.width
+					height: 30
+					padding: 0
+					highlighted: numberBox.highlightedIndex === index
+					contentItem: Text {
+						leftPadding: 12
+						rightPadding: 12
+						text: recentRow.modelData
+						color: mainItem.cText
+						font.pixelSize: 14
+						font.weight: 500
+						elide: Text.ElideRight
+						maximumLineCount: 1
+						verticalAlignment: Text.AlignVCenter
+					}
+					background: Rectangle {
+						color: recentRow.highlighted || recentRow.hovered ? mainItem.cPick : DefaultStyle.grey_0
+					}
+				}
 				contentItem: Control.TextField {
 					id: numberField
 					text: numberBox.editText
@@ -952,6 +1043,9 @@ Item {
 			onCurrentIndexChanged: {
 				if (currentIndex === 2 && mainItem.account && mainItem.account.core)
 					mainItem.account.core.lResetMissedCalls()
+				// Contatos opened: the company list is brought up to date if the last download is not recent
+				if (currentIndex === 1 && Date.now() - mainItem.contactsFetchedAt > mainItem.contactsTabSeconds * 1000)
+					mainItem.fetchContacts(false, "aba Contatos")
 				mainItem.grabFocus()
 			}
 			Layout.fillWidth: true
@@ -972,7 +1066,8 @@ Item {
 					id: tab
 					required property int index
 					required property string modelData
-					property bool selected: tabs.currentIndex === index
+					// (while a panel covers the tabs, none is drawn as the current one)
+					property bool selected: tabs.currentIndex === index && !accountsPanel.visible && !shortcutsPanel.visible
 					property int missed: index === 2 && mainItem.account && mainItem.account.core ? (mainItem.account.core.unreadCallNotifications || 0) : 0
 					objectName: "mainTab" + index
 					Layout.fillWidth: true
@@ -981,8 +1076,9 @@ Item {
 					activeFocusOnTab: true
 					Accessible.role: Accessible.PageTab
 					Accessible.name: modelData
-					Keys.onReturnPressed: tabs.currentIndex = index
-					Keys.onSpacePressed: tabs.currentIndex = index
+					Keys.onReturnPressed: mainItem.showTab(index)
+					Keys.onSpacePressed: mainItem.showTab(index)
+					Accessible.onPressAction: mainItem.showTab(index)
 					Text {
 						anchors.centerIn: parent
 						text: tab.modelData + (tab.missed > 0 ? " (" + tab.missed + ")" : "")
@@ -1008,7 +1104,7 @@ Item {
 					MouseArea {
 						anchors.fill: parent
 						cursorShape: Qt.PointingHandCursor
-						onClicked: tabs.currentIndex = tab.index
+						onClicked: mainItem.showTab(tab.index)
 					}
 				}
 			}
@@ -1128,47 +1224,6 @@ Item {
 							}
 						}
 
-						// Microphone / speaker of the calls, changed on the spot (same lists and properties as the
-						// audio settings page; the choice is saved right away, like "Atender sozinho" below)
-						ColumnLayout {
-							Layout.fillWidth: true
-							Layout.fillHeight: false
-							Layout.topMargin: 4
-							spacing: 4
-							DeviceBox {
-								objectName: "dialCaptureDevice"
-								Layout.fillWidth: true
-								Layout.preferredHeight: 24
-								iconSource: AppIcons.microphone
-								//: "Microfone"
-								name: qsTr("abratel_device_microphone")
-								//: "Nenhum microfone"
-								emptyText: qsTr("abratel_device_no_microphone")
-								devices: SettingsCpp.captureDevices
-								current: SettingsCpp.captureDevice
-								onPicked: (device) => {
-									SettingsCpp.captureDevice = device
-									SettingsCpp.save()
-								}
-							}
-							DeviceBox {
-								objectName: "dialPlaybackDevice"
-								Layout.fillWidth: true
-								Layout.preferredHeight: 24
-								iconSource: AppIcons.speaker
-								//: "Alto-falante"
-								name: qsTr("abratel_device_speaker")
-								//: "Nenhum alto-falante"
-								emptyText: qsTr("abratel_device_no_speaker")
-								devices: SettingsCpp.playbackDevices
-								current: SettingsCpp.playbackDevice
-								onPicked: (device) => {
-									SettingsCpp.playbackDevice = device
-									SettingsCpp.save()
-								}
-							}
-						}
-
 						// Shortcuts (2 columns, like MicroSIP) and "Atender sozinho"
 						GridLayout {
 							Layout.fillWidth: true
@@ -1197,6 +1252,53 @@ Item {
 								checked: SettingsCpp.autoAnswerEnabled
 								onClicked: {
 									SettingsCpp.autoAnswerEnabled = !SettingsCpp.autoAnswerEnabled
+									SettingsCpp.save()
+								}
+							}
+						}
+
+						// Microphone (left) / speaker (right) of the calls, last row of the screen, below the shortcuts.
+						// Changed on the spot (same lists and properties as the audio settings page; the choice is
+						// saved right away, like "Atender sozinho" above)
+						RowLayout {
+							id: deviceRowLayout
+							Layout.fillWidth: true
+							Layout.fillHeight: false
+							spacing: 6
+							DeviceBox {
+								objectName: "dialCaptureDevice"
+								Layout.fillWidth: true
+								Layout.preferredWidth: 1
+								Layout.preferredHeight: 26
+								listWidth: deviceRowLayout.width
+								iconSource: AppIcons.microphone
+								//: "Microfone"
+								name: qsTr("abratel_device_microphone")
+								//: "Nenhum microfone"
+								emptyText: qsTr("abratel_device_no_microphone")
+								devices: SettingsCpp.captureDevices
+								current: SettingsCpp.captureDevice
+								onPicked: (device) => {
+									SettingsCpp.captureDevice = device
+									SettingsCpp.save()
+								}
+							}
+							DeviceBox {
+								objectName: "dialPlaybackDevice"
+								Layout.fillWidth: true
+								Layout.preferredWidth: 1
+								Layout.preferredHeight: 26
+								listX: width - deviceRowLayout.width
+								listWidth: deviceRowLayout.width
+								iconSource: AppIcons.speaker
+								//: "Alto-falante"
+								name: qsTr("abratel_device_speaker")
+								//: "Nenhum alto-falante"
+								emptyText: qsTr("abratel_device_no_speaker")
+								devices: SettingsCpp.playbackDevices
+								current: SettingsCpp.playbackDevice
+								onPicked: (device) => {
+									SettingsCpp.playbackDevice = device
 									SettingsCpp.save()
 								}
 							}
@@ -1570,6 +1672,7 @@ Item {
 				property int transport: LinphoneEnums.TransportType.Udp
 				onVisibleChanged: mainItem.grabFocus()
 				function open() {
+					shortcutsPanel.visible = false
 					adding = false
 					waiting = false
 					visible = true
@@ -1835,6 +1938,7 @@ Item {
 					var all = mainItem.allShortcuts
 					for (var i = 0; i < all.length; ++i)
 						shortcutEdit.append({ fixo: all[i].fixo, nome: all[i].nome, numero: all[i].numero, tipo: all[i].tipo, ativo: all[i].ativo })
+					accountsPanel.visible = false
 					visible = true
 				}
 				function addRow() {
@@ -2001,6 +2105,10 @@ Item {
 						w.raise()
 						w.requestActivate()
 					}
+					if (visible)
+						mainItem.sentDigits = ""
+					else
+						mainItem.callInput = null
 					mainItem.grabFocus()
 				}
 				// (the list's haveCall flag is still false while the first call is being added: count the rows instead)
@@ -2027,7 +2135,17 @@ Item {
 						property string number: call && call.core ? UtilsCpp.getUsername(call.core.remoteAddress) : ""
 						property string name: mainItem.contactName(number).length > 0 ? mainItem.contactName(number)
 											  : call && call.core && call.core.remoteName && call.core.remoteName.indexOf("@") < 0 ? call.core.remoteName : ""
-						// "Gravar todas as chamadas" (Settings, on by default): the recording starts by itself when the call is answered
+						// Recording is the user's choice: the "Gravar" button below starts / stops it for this call.
+						// Only with "Gravar todas as chamadas" turned on in Settings (off by default) it starts by itself
+						// when the call is answered.
+						property bool recording: call && call.core ? call.core.recording : false
+						property bool wasRecording: false
+						onRecordingChanged: {
+							if (wasRecording && !recording && !ended)
+								//: "Gravação salva na pasta das gravações"
+								mainItem.say(qsTr("abratel_call_record_saved"), false)
+							wasRecording = recording
+						}
 						property bool autoRecordDone: false
 						function autoRecord() {
 							if (autoRecordDone || callState !== LinphoneEnums.CallState.StreamsRunning || !call || !call.core)
@@ -2038,8 +2156,36 @@ Item {
 						}
 						onCallStateChanged: autoRecord()
 						Component.onCompleted: autoRecord()
-						property bool showPad: false
+						// the DTMF keypad is open on every new call ("Teclado" hides / shows it)
+						property bool showPad: true
 						property bool showTransfer: false
+						property bool showNewCall: false
+						// transfer and new call have their own number field; while it is open the digits typed on the
+						// keyboard or clicked on the keypad go to it, not out as DTMF
+						property bool inputOpen: ((showTransfer && !transferSent) || showNewCall) && !ended
+						onInputOpenChanged: {
+							if (inputOpen) {
+								mainItem.callInput = transferField
+								transferField.forceActiveFocus()
+							} else {
+								if (mainItem.callInput === transferField)
+									mainItem.callInput = null
+								mainItem.grabFocus()
+							}
+						}
+						Component.onDestruction: if (mainItem.callInput === transferField) mainItem.callInput = null
+						function submitInput() {
+							var target = transferField.text.trim()
+							if (target.length === 0)
+								return
+							if (showNewCall) {
+								showNewCall = false
+								transferField.text = ""
+								mainItem.dial(target)
+							} else {
+								startTransfer(target)
+							}
+						}
 						// Attended transfer done by the PBX with DTMF, same as the Android app:
 						// "*2", 1.5 s, "<ramal>#"; then "*1" gives up (the caller comes back) or hanging up completes it.
 						property bool transferSent: false
@@ -2106,14 +2252,64 @@ Item {
 								font.pixelSize: 12
 								maximumLineCount: 1
 							}
-							Text {
+							Row {
 								Layout.alignment: Qt.AlignHCenter
+								spacing: 0
+								Text {
+									text: mainItem.callStateText(card.call)
+									color: card.incoming ? mainItem.cBrand : mainItem.cMuted
+									font.pixelSize: 13
+									font.weight: 500
+								}
+								// shown only while this call is really being recorded
+								Text {
+									objectName: "callRecordingIndicator"
+									visible: card.recording && !card.ended
+									//: "gravando"
+									text: "  ·  ● " + qsTr("abratel_call_recording")
+									color: mainItem.cRed
+									font.pixelSize: 13
+									font.weight: 700
+								}
+							}
+							// DTMF keypad, right below the timer, with the line of what was sent (keyboard of the
+							// computer, keypad or shortcuts)
+							Text {
+								objectName: "callSentDigits"
+								visible: card.running
+								Layout.fillWidth: true
 								horizontalAlignment: Text.AlignHCenter
-								//: "gravando"
-								text: mainItem.callStateText(card.call) + (card.call && card.call.core && card.call.core.recording ? "  ·  ● " + qsTr("abratel_call_recording") : "")
-								color: card.incoming ? mainItem.cBrand : mainItem.cMuted
-								font.pixelSize: 13
-								font.weight: 500
+								//: "Enviado: %1" / "Digite ou clique para enviar tons"
+								text: mainItem.sentDigits.length > 0 ? qsTr("abratel_call_sent_digits").arg(mainItem.sentDigits) : qsTr("abratel_call_sent_hint")
+								color: mainItem.sentDigits.length > 0 ? mainItem.cText : DefaultStyle.main2_400
+								font.pixelSize: 11
+								font.weight: mainItem.sentDigits.length > 0 ? 700 : 400
+								maximumLineCount: 1
+								elide: Text.ElideLeft
+								Accessible.name: text
+							}
+							GridLayout {
+								visible: card.showPad && card.running
+								Layout.alignment: Qt.AlignHCenter
+								columns: 3
+								columnSpacing: 5
+								rowSpacing: 5
+								Repeater {
+									model: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "*", "0", "#"]
+									PadKey {
+										required property string modelData
+										implicitWidth: 54
+										implicitHeight: 32
+										color: DefaultStyle.grey_0
+										label: modelData
+										onClicked: {
+											if (card.inputOpen)
+												transferField.insert(transferField.cursorPosition, modelData)
+											else
+												mainItem.sendTones(card.call, modelData)
+										}
+									}
+								}
 							}
 							// incoming: answer / decline
 							RowLayout {
@@ -2141,7 +2337,7 @@ Item {
 									onClicked: card.call.core.lDecline()
 								}
 							}
-							// running / outgoing: mute, hold, transfer, keypad
+							// running / outgoing: mute, hold, transfer, keypad, record, new call (below the keypad)
 							GridLayout {
 								visible: !card.incoming && !card.ended
 								Layout.fillWidth: true
@@ -2180,8 +2376,9 @@ Item {
 									iconSource: AppIcons.transferCall
 									checked: card.showTransfer
 									onClicked: {
+										card.showNewCall = false
 										card.showTransfer = !card.showTransfer
-										card.showPad = false
+										transferField.text = ""
 									}
 								}
 								FlatButton {
@@ -2193,16 +2390,42 @@ Item {
 									baseColor: DefaultStyle.grey_0
 									iconSource: AppIcons.dialer
 									checked: card.showPad
+									onClicked: card.showPad = !card.showPad
+								}
+								// record this call: starts / stops when the user wants (red while recording)
+								FlatButton {
+									objectName: "callRecordButton"
+									visible: !SettingsCpp.disableCallRecordings
+									Layout.fillWidth: true
+									Layout.preferredWidth: 1
+									enabled: card.recording || (card.running && card.call.core.recordable)
+									//: "Gravar" / "Parar gravação"
+									label: card.recording ? qsTr("abratel_call_record_stop") : qsTr("abratel_call_record")
+									iconSource: AppIcons.recordFill
+									baseColor: card.recording ? mainItem.cRed : DefaultStyle.grey_0
+									labelColor: card.recording ? DefaultStyle.grey_0 : mainItem.cRed
+									onClicked: card.recording ? card.call.core.lStopRecording() : card.call.core.lStartRecording()
+								}
+								// another call during this one (this one goes on hold): asks for the number below
+								FlatButton {
+									Layout.fillWidth: true
+									Layout.preferredWidth: 1
+									enabled: card.running && !card.transferSent
+									//: "Nova chamada"
+									label: qsTr("abratel_call_new_call")
+									baseColor: DefaultStyle.grey_0
+									iconSource: AppIcons.phone
+									checked: card.showNewCall
 									onClicked: {
-										card.showPad = !card.showPad
 										card.showTransfer = false
+										card.showNewCall = !card.showNewCall
+										transferField.text = ""
 									}
 								}
 							}
 							// transfer: number of the extension, then the three follow-up actions
 							RowLayout {
-								visible: card.showTransfer && !card.transferSent && !card.ended
-								onVisibleChanged: if (visible) transferField.forceActiveFocus()
+								visible: card.inputOpen
 								Layout.fillWidth: true
 								spacing: 6
 								Control.TextField {
@@ -2212,18 +2435,21 @@ Item {
 									font.pixelSize: 13
 									color: mainItem.cText
 									leftPadding: 8
-									//: "Transferir para (número)"
-									placeholderText: qsTr("abratel_call_transfer_to")
+									objectName: "callNumberInput"
+									selectByMouse: true
+									//: "Transferir para (número)" / "Ligar para (número)"
+									placeholderText: card.showNewCall ? qsTr("abratel_call_new_call_to") : qsTr("abratel_call_transfer_to")
 									placeholderTextColor: DefaultStyle.main2_400
+									Accessible.name: placeholderText
 									background: Rectangle { radius: 6; border.width: 1; border.color: transferField.activeFocus ? mainItem.cBrand : mainItem.cLine }
-									onAccepted: card.startTransfer(text)
+									onAccepted: card.submitInput()
 								}
 								FlatButton {
 									//: "OK"
 									label: qsTr("abratel_ok")
 									baseColor: mainItem.cBrand
 									labelColor: DefaultStyle.grey_0
-									onClicked: card.startTransfer(transferField.text)
+									onClicked: card.submitInput()
 								}
 							}
 							RowLayout {
@@ -2262,28 +2488,6 @@ Item {
 										card.transferSent = false
 										card.showTransfer = false
 										transferField.text = ""
-									}
-								}
-							}
-							// DTMF keypad
-							GridLayout {
-								visible: card.showPad && !card.ended
-								Layout.alignment: Qt.AlignHCenter
-								columns: 3
-								columnSpacing: 5
-								rowSpacing: 5
-								Repeater {
-									model: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "*", "0", "#"]
-									PadKey {
-										required property string modelData
-										implicitWidth: 54
-										implicitHeight: 32
-										color: DefaultStyle.grey_0
-										label: modelData
-										onClicked: {
-											card.call.core.lSendDtmf(modelData)
-											UtilsCpp.playDtmf(modelData)
-										}
 									}
 								}
 							}

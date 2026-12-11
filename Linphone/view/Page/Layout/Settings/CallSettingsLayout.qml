@@ -82,7 +82,8 @@ AbstractSettingsLayout {
                 propertyName: "noiseSuppressionEnabled"
                 propertyOwner: SettingsCpp
             }
-            // Abratel: "Gravar todas as chamadas" (on by default): every call is recorded to a local folder
+            // Abratel: "Gravar todas as chamadas" (off by default: the user records the calls he wants with the
+            // "Gravar" button of the call). On: every call is recorded to a local folder
             SwitchSetting {
                 Layout.fillWidth: true
                 objectName: "recordAllSetting"
@@ -113,14 +114,89 @@ AbstractSettingsLayout {
                     color: DefaultStyle.main2_600
                     wrapMode: Text.WordWrap
                 }
+                // Every colour of this list is fixed here. With the default rows of the style, the highlighted row
+                // (the current one, or the one under the mouse) was written with the "highlighted text" colour of
+                // the system palette, white, on a light row: the text vanished.
                 Control.ComboBox {
+                    id: dtmfBox
                     objectName: "dtmfModeSetting"
                     Layout.preferredWidth: 220
+                    Layout.preferredHeight: 40
                     //: "RFC 2833 (padrão)"
                     model: [qsTr("abratel_settings_dtmf_rfc2833"), "SIP INFO"]
                     currentIndex: SettingsCpp.dtmfSipInfo ? 1 : 0
                     onActivated: (index) => SettingsCpp.dtmfSipInfo = (index === 1)
                     Accessible.name: qsTr("abratel_settings_dtmf_title")
+                    font: Typography.p1
+                    contentItem: Text {
+                        leftPadding: 14
+                        rightPadding: 34
+                        text: dtmfBox.displayText
+                        font: dtmfBox.font
+                        color: DefaultStyle.main2_700
+                        verticalAlignment: Text.AlignVCenter
+                        elide: Text.ElideRight
+                    }
+                    indicator: EffectImage {
+                        x: dtmfBox.width - width - 12
+                        y: (dtmfBox.height - height) / 2
+                        width: 14
+                        height: 14
+                        imageSource: AppIcons.downArrow
+                        colorizationColor: DefaultStyle.main2_500_main
+                        fillMode: Image.PreserveAspectFit
+                    }
+                    background: Rectangle {
+                        radius: 8
+                        color: dtmfBox.hovered || dtmfBox.down ? DefaultStyle.grey_100 : DefaultStyle.grey_0
+                        border.width: 1
+                        border.color: dtmfBox.activeFocus || dtmfBox.down ? DefaultStyle.main1_500_main : DefaultStyle.main2_300
+                    }
+                    delegate: Control.ItemDelegate {
+                        id: dtmfRow
+                        required property var modelData
+                        required property int index
+                        property bool isCurrent: dtmfBox.currentIndex === index
+                        width: ListView.view ? ListView.view.width : dtmfBox.width
+                        height: 38
+                        padding: 0
+                        highlighted: dtmfBox.highlightedIndex === index
+                        contentItem: Text {
+                            leftPadding: 14
+                            rightPadding: 14
+                            text: dtmfRow.modelData
+                            font.family: dtmfBox.font.family
+                            font.pixelSize: dtmfBox.font.pixelSize
+                            font.weight: dtmfRow.isCurrent ? 700 : 400
+                            // dark text on white or on the light blue-grey of the highlighted row
+                            color: dtmfRow.isCurrent ? DefaultStyle.main1_600 : DefaultStyle.main2_700
+                            verticalAlignment: Text.AlignVCenter
+                            elide: Text.ElideRight
+                        }
+                        background: Rectangle {
+                            color: dtmfRow.highlighted || dtmfRow.hovered ? DefaultStyle.main2_200 : DefaultStyle.grey_0
+                        }
+                    }
+                    popup: Control.Popup {
+                        popupType: Control.Popup.Item
+                        y: dtmfBox.height + 2
+                        width: dtmfBox.width
+                        height: dtmfList.contentHeight + 2
+                        padding: 1
+                        contentItem: ListView {
+                            id: dtmfList
+                            clip: true
+                            model: dtmfBox.delegateModel
+                            currentIndex: dtmfBox.highlightedIndex
+                            boundsBehavior: Flickable.StopAtBounds
+                        }
+                        background: Rectangle {
+                            radius: 8
+                            color: DefaultStyle.grey_0
+                            border.width: 1
+                            border.color: DefaultStyle.main2_300
+                        }
+                    }
                 }
             }
             SwitchSetting {

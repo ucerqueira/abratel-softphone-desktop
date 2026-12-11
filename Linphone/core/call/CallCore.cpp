@@ -219,13 +219,9 @@ void CallCore::setSelf(QSharedPointer<CallCore> me) {
 		    auto recordFile = QString::fromStdString(mCallModel->getRecordFile());
 		    mCallModelConnection->invokeToCore([this, recording, recordFile]() {
 			    setRecording(recording);
-			    if (recording == false) {
-				    //: "Enregistrement terminé"
-				    Utils::showInformationPopup(tr("call_record_end_message"),
-				                                //: "L'appel a été enregistré dans le fichier : %1"
-				                                tr("call_record_saved_in_file_message").arg(recordFile), true,
-				                                App::getInstance()->getOrCreateCallsWindow());
-			    }
+			    // Abratel: no popup when the recording stops (it does not fit the compact window): the call card
+			    // tells it on the status line (AbratelMainLayout, "Gravação salva").
+			    if (recording == false) lInfo() << log().arg("Recording stopped, file: %1").arg(recordFile);
 		    });
 	    });
 	mCallModelConnection->makeConnectToCore(&CallCore::lCheckAuthenticationTokenSelected, [this](const QString &token) {

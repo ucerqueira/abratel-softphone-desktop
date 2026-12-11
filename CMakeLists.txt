@@ -74,7 +74,7 @@ set(CMAKE_INSTALL_PREFIX "${APPLICATION_OUTPUT_DIR}")
 set(LINPHONEAPP_APPLICATION_NAME "Abratel Phone" CACHE STRING "Application name" )
 set(LINPHONEAPP_EXECUTABLE_NAME "abratel-softphone" CACHE STRING "Executable name" )
 # Abratel: our own build counter, appended to the upstream version (6.2.5.N). Bump it on every build handed to users.
-set(ABRATEL_BUILD "6" CACHE STRING "Abratel build counter")
+set(ABRATEL_BUILD "7" CACHE STRING "Abratel build counter")
 
 # Include application_info.cmake here as the LINPHONEAPP_APPLICATION_NAME variable must be known as it is set to the APPLICATION_NAME variable.
 include(Linphone/application_info.cmake)
