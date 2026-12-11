@@ -1434,6 +1434,14 @@
 <context>
     <name>CallSettingsLayout</name>
     <message>
+        <source>abratel_settings_always_on_top_title</source>
+        <translation>Manter a janela sempre visível</translation>
+    </message>
+    <message>
+        <source>abratel_settings_always_on_top_subtitle</source>
+        <translation>A janela fica por cima dos outros programas (só sai da frente ao minimizar)</translation>
+    </message>
+    <message>
         <source>abratel_settings_auto_start_title</source>
         <translation>Iniciar o %1 com o computador</translation>
     </message>
@@ -8297,6 +8305,22 @@ Failed to create 1-1 conversation with %1 !</extracomment>
     <message>
         <source>abratel_dial_call</source>
         <translation>Ligar</translation>
+    </message>
+    <message>
+        <source>abratel_device_microphone</source>
+        <translation>Microfone</translation>
+    </message>
+    <message>
+        <source>abratel_device_speaker</source>
+        <translation>Alto-falante</translation>
+    </message>
+    <message>
+        <source>abratel_device_no_microphone</source>
+        <translation>Nenhum microfone</translation>
+    </message>
+    <message>
+        <source>abratel_device_no_speaker</source>
+        <translation>Nenhum alto-falante</translation>
     </message>
     <message>
         <source>abratel_dial_erase</source>

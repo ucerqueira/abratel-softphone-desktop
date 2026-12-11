@@ -20,7 +20,7 @@ AbstractWindow {
     width: 300
     height: 520
     minimumWidth: 280
-    minimumHeight: 440
+    minimumHeight: 470 // room for the microphone / speaker selectors under the keypad
     maximumWidth: 420
     maximumHeight: 760
     Settings {
@@ -53,6 +53,27 @@ AbstractWindow {
         initialWidth = width
         initialHeight = height
         geometryReady = true
+        applyAlwaysOnTop()
+    }
+
+    // Abratel: "Manter a janela sempre visível" (Settings, on by default). The window stays above the other
+    // applications; minimizing still works and restoring brings it back on top (the system keeps the topmost state).
+    // Only this one bit is changed on the current flags, and the window is shown again if the platform hid it while
+    // changing them. Popups, menus and the Settings window belong to this window, so they stay above it.
+    function applyAlwaysOnTop() {
+        var wanted = SettingsCpp.alwaysOnTop ? (flags | Qt.WindowStaysOnTopHint) : (flags & ~Qt.WindowStaysOnTopHint)
+        if (wanted === flags) return
+        var wasVisible = visible
+        var previousVisibility = visibility
+        flags = wanted
+        if (wasVisible && !visible) {
+            if (previousVisibility === Window.Minimized) showMinimized()
+            else show()
+        }
+    }
+    Connections {
+        target: SettingsCpp
+        function onAlwaysOnTopChanged() { mainWindow.applyAlwaysOnTop() }
     }
 
 	color: DefaultStyle.grey_0

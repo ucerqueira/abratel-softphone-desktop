@@ -56,6 +56,16 @@ AbstractSettingsLayout {
                 propertyName: "autoStart"
                 propertyOwner: SettingsCpp
             }
+            // Abratel: the main window stays above the other applications (on by default)
+            SwitchSetting {
+                objectName: "alwaysOnTopSetting"
+                //: "Manter a janela sempre visível"
+                titleText: qsTr("abratel_settings_always_on_top_title")
+                //: "A janela fica por cima dos outros programas (só sai da frente ao minimizar)"
+                subTitleText: qsTr("abratel_settings_always_on_top_subtitle")
+                propertyName: "alwaysOnTop"
+                propertyOwner: SettingsCpp
+            }
             SwitchSetting {
                 //: "Annulateur d'écho"
                 titleText: qsTr("settings_calls_echo_canceller_title")

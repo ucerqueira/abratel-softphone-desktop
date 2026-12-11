@@ -1108,6 +1108,7 @@ void SettingsModel::notifyConfigReady(){
 	DEFINE_NOTIFY_CONFIG_READY(assistantThirdPartySipAccountTransport, AssistantThirdPartySipAccountTransport)
 	DEFINE_NOTIFY_CONFIG_READY(autoStart, AutoStart)
 	DEFINE_NOTIFY_CONFIG_READY(exitOnClose, ExitOnClose)
+	DEFINE_NOTIFY_CONFIG_READY(alwaysOnTop, AlwaysOnTop)
 	DEFINE_NOTIFY_CONFIG_READY(syncLdapContacts, SyncLdapContacts)
 	DEFINE_NOTIFY_CONFIG_READY(configLocale, ConfigLocale)
 	DEFINE_NOTIFY_CONFIG_READY(downloadFolder, DownloadFolder)
@@ -1212,6 +1213,13 @@ DEFINE_GETSET_CONFIG(SettingsModel,
 							ExitOnClose,
 							"exit_on_close",
 							false)
+DEFINE_GETSET_CONFIG(SettingsModel,
+							bool,
+							Bool,
+							alwaysOnTop,
+							AlwaysOnTop,
+							"abratel_always_on_top",
+							true) // Abratel: the window stays above the other applications by default (switch in Settings)
 DEFINE_GETSET_CONFIG(SettingsModel,
 						bool,
 						Bool,

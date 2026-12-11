@@ -151,6 +151,7 @@ SettingsCore::SettingsCore(QObject *parent) : QObject(parent) {
 	INIT_CORE_MEMBER(AssistantThirdPartySipAccountTransport, settingsModel)
 	INIT_CORE_MEMBER(AutoStart, settingsModel)
 	INIT_CORE_MEMBER(ExitOnClose, settingsModel)
+	INIT_CORE_MEMBER(AlwaysOnTop, settingsModel) // Abratel
 	INIT_CORE_MEMBER(SyncLdapContacts, settingsModel)
 	INIT_CORE_MEMBER(ConfigLocale, settingsModel)
 	INIT_CORE_MEMBER(DownloadFolder, settingsModel)
@@ -240,6 +241,7 @@ SettingsCore::SettingsCore(const SettingsCore &settingsCore) {
 	mAssistantThirdPartySipAccountDomain = settingsCore.mAssistantThirdPartySipAccountDomain;
 	mAssistantThirdPartySipAccountTransport = settingsCore.mAssistantThirdPartySipAccountTransport;
 	mExitOnClose = settingsCore.mExitOnClose;
+	mAlwaysOnTop = settingsCore.mAlwaysOnTop; // Abratel
 	mSyncLdapContacts = settingsCore.mSyncLdapContacts;
 	mIpv6Enabled = settingsCore.mIpv6Enabled;
 	mAutoStart = settingsCore.mAutoStart;
@@ -367,6 +369,7 @@ void SettingsCore::reloadSettings() {
 	setAssistantThirdPartySipAccountTransport(settingsModel->getAssistantThirdPartySipAccountTransport());
 	setAutoStart(settingsModel->getAutoStart());
 	setExitOnClose(settingsModel->getExitOnClose());
+	setAlwaysOnTop(settingsModel->getAlwaysOnTop()); // Abratel
 	setSyncLdapContacts(settingsModel->getSyncLdapContacts());
 	setConfigLocale(settingsModel->getConfigLocale());
 	setDownloadFolder(settingsModel->getDownloadFolder());
@@ -683,6 +686,9 @@ void SettingsCore::setSelf(QSharedPointer<SettingsCore> me) {
 	                        AutoStart)
 	DEFINE_CORE_GETSET_CONNECT(mSettingsModelConnection, SettingsCore, SettingsModel, settingsModel, bool, exitOnClose,
 	                           ExitOnClose)
+	// Abratel: "Manter a janela sempre visível"
+	DEFINE_CORE_GETSET_CONNECT(mSettingsModelConnection, SettingsCore, SettingsModel, settingsModel, bool, alwaysOnTop,
+	                           AlwaysOnTop)
 	DEFINE_CORE_GETSET_CONNECT(mSettingsModelConnection, SettingsCore, SettingsModel, settingsModel, bool,
 	                           syncLdapContacts, SyncLdapContacts)
 	DEFINE_CORE_GETSET_CONNECT(mSettingsModelConnection, SettingsCore, SettingsModel, settingsModel, QString,
@@ -802,6 +808,7 @@ void SettingsCore::reset(const SettingsCore &settingsCore) {
 	setAssistantThirdPartySipAccountDomain(settingsCore.mAssistantThirdPartySipAccountDomain);
 	setAssistantThirdPartySipAccountTransport(settingsCore.mAssistantThirdPartySipAccountTransport);
 	setExitOnClose(settingsCore.mExitOnClose);
+	setAlwaysOnTop(settingsCore.mAlwaysOnTop); // Abratel
 	setSyncLdapContacts(settingsCore.mSyncLdapContacts);
 	setCardDAVMinCharForResearch(settingsCore.mCardDAVMinCharForResearch);
 	setIpv6Enabled(settingsCore.mIpv6Enabled);
@@ -1394,6 +1401,11 @@ bool SettingsCore::getExitOnClose() const {
 	return mExitOnClose;
 }
 
+// Abratel
+bool SettingsCore::getAlwaysOnTop() const {
+	return mAlwaysOnTop;
+}
+
 bool SettingsCore::getSyncLdapContacts() const {
 	return mSyncLdapContacts;
 }
@@ -1498,6 +1510,7 @@ void SettingsCore::writeIntoModel(std::shared_ptr<SettingsModel> model) const {
 	model->setAssistantThirdPartySipAccountDomain(mAssistantThirdPartySipAccountDomain);
 	model->setAssistantThirdPartySipAccountTransport(mAssistantThirdPartySipAccountTransport);
 	model->setExitOnClose(mExitOnClose);
+	model->setAlwaysOnTop(mAlwaysOnTop); // Abratel
 	model->setSyncLdapContacts(mSyncLdapContacts);
 	model->setIpv6Enabled(mIpv6Enabled);
 	model->setAutoStart(mAutoStart);
@@ -1592,6 +1605,7 @@ void SettingsCore::writeFromModel(const std::shared_ptr<SettingsModel> &model) {
 	mAssistantThirdPartySipAccountTransport = model->getAssistantThirdPartySipAccountTransport();
 	mAutoStart = model->getAutoStart();
 	mExitOnClose = model->getExitOnClose();
+	mAlwaysOnTop = model->getAlwaysOnTop(); // Abratel
 	mSyncLdapContacts = model->getSyncLdapContacts();
 	mCardDAVMinCharForResearch = model->getCardDAVMinCharResearch();
 	mIpv6Enabled = model->getIpv6Enabled();

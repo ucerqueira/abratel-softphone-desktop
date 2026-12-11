@@ -1550,6 +1550,14 @@
 <context>
     <name>CallSettingsLayout</name>
     <message>
+        <source>abratel_settings_always_on_top_title</source>
+        <translation>Keep the window always visible</translation>
+    </message>
+    <message>
+        <source>abratel_settings_always_on_top_subtitle</source>
+        <translation>The window stays above the other programs (it only goes away when minimized)</translation>
+    </message>
+    <message>
         <source>abratel_settings_auto_start_title</source>
         <translation>Start %1 with the computer</translation>
     </message>
@@ -9347,6 +9355,22 @@ Error in the chat</extracomment>
     <message>
         <source>abratel_dial_call</source>
         <translation>Call</translation>
+    </message>
+    <message>
+        <source>abratel_device_microphone</source>
+        <translation>Microphone</translation>
+    </message>
+    <message>
+        <source>abratel_device_speaker</source>
+        <translation>Speaker</translation>
+    </message>
+    <message>
+        <source>abratel_device_no_microphone</source>
+        <translation>No microphone</translation>
+    </message>
+    <message>
+        <source>abratel_device_no_speaker</source>
+        <translation>No speaker</translation>
     </message>
     <message>
         <source>abratel_dial_erase</source>

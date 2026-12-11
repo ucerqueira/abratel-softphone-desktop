@@ -280,6 +280,150 @@ Item {
 		}
 	}
 
+	// Compact selector of an audio device (microphone / speaker) for the Discar tab: icon + current device (elided).
+	// The lists and the current devices are the ones of the audio settings page (SettingsCpp).
+	component DeviceBox: Control.ComboBox {
+		id: box
+		property string iconSource
+		property string name
+		property string emptyText
+		property var devices: []
+		property var current: null
+		property bool refreshing: false
+		signal picked(var device)
+		// "WASAPI: Microfone (Realtek Audio)" -> "Microfone (Realtek Audio)"
+		function shortName(device) {
+			var n = device && device.display_name ? device.display_name : ""
+			var i = n.indexOf(": ")
+			return i >= 0 ? n.substring(i + 2) : n
+		}
+		function syncIndex() {
+			var found = -1
+			for (var i = 0; i < devices.length; ++i)
+				if (current && devices[i].id === current.id)
+					found = i
+			currentIndex = found
+		}
+		function stopRefreshing() {
+			if (refreshing) {
+				refreshing = false
+				SettingsCpp.closeCallSettings()
+			}
+		}
+		onDevicesChanged: Qt.callLater(syncIndex)
+		onCurrentChanged: Qt.callLater(syncIndex)
+		Component.onCompleted: syncIndex()
+		Component.onDestruction: stopRefreshing()
+		implicitHeight: 24
+		model: devices
+		displayText: devices.length === 0 ? emptyText : shortName(current)
+		Accessible.name: name + ": " + displayText
+		onActivated: (index) => {
+			if (index >= 0 && index < devices.length)
+				box.picked(devices[index])
+		}
+		contentItem: Item {
+			EffectImage {
+				id: deviceIcon
+				anchors.left: parent.left
+				anchors.leftMargin: 7
+				anchors.verticalCenter: parent.verticalCenter
+				width: 14
+				height: 14
+				imageSource: box.iconSource
+				colorizationColor: DefaultStyle.main2_500_main
+				fillMode: Image.PreserveAspectFit
+			}
+			Text {
+				anchors.left: deviceIcon.right
+				anchors.leftMargin: 6
+				anchors.right: parent.right
+				anchors.rightMargin: 20
+				anchors.verticalCenter: parent.verticalCenter
+				text: box.displayText
+				color: DefaultStyle.main2_700
+				font.pixelSize: 11
+				elide: Text.ElideRight
+				maximumLineCount: 1
+			}
+		}
+		indicator: EffectImage {
+			x: box.width - width - 6
+			y: (box.height - height) / 2
+			width: 10
+			height: 10
+			imageSource: AppIcons.downArrow
+			colorizationColor: DefaultStyle.main2_500_main
+			fillMode: Image.PreserveAspectFit
+		}
+		background: Rectangle {
+			radius: 6
+			color: box.hovered || box.down ? DefaultStyle.grey_100 : DefaultStyle.grey_0
+			border.width: 1
+			border.color: box.activeFocus || box.down ? DefaultStyle.main1_500_main : DefaultStyle.main2_200
+		}
+		delegate: Control.ItemDelegate {
+			id: deviceRow
+			required property var modelData
+			required property int index
+			property bool isCurrent: box.current && modelData.id === box.current.id
+			width: ListView.view ? ListView.view.width : box.width
+			height: 26
+			padding: 0
+			highlighted: box.highlightedIndex === index
+			contentItem: Text {
+				leftPadding: 8
+				rightPadding: 8
+				text: box.shortName(deviceRow.modelData)
+				color: deviceRow.isCurrent ? DefaultStyle.main1_500_main : DefaultStyle.main2_700
+				font.pixelSize: 11
+				font.weight: deviceRow.isCurrent ? 700 : 400
+				elide: Text.ElideRight
+				maximumLineCount: 1
+				verticalAlignment: Text.AlignVCenter
+			}
+			background: Rectangle {
+				color: deviceRow.highlighted || deviceRow.hovered ? DefaultStyle.grey_100 : DefaultStyle.grey_0
+			}
+		}
+		popup: Control.Popup {
+			y: box.height + 2
+			width: box.width
+			height: Math.min(Math.max(deviceList.contentHeight, 26), 134) + 2
+			margins: 4 // kept inside the window: opens upwards when there is no room below
+			padding: 1
+			// same call as the audio settings page: detects the devices plugged / unplugged since the last time
+			onAboutToShow: {
+				if (!box.refreshing) {
+					box.refreshing = true
+					SettingsCpp.accessCallSettings()
+				}
+			}
+			onClosed: box.stopRefreshing()
+			contentItem: ListView {
+				id: deviceList
+				clip: true
+				model: box.delegateModel
+				currentIndex: box.highlightedIndex
+				boundsBehavior: Flickable.StopAtBounds
+				Control.ScrollBar.vertical: Control.ScrollBar {}
+				Text {
+					anchors.centerIn: parent
+					visible: deviceList.count === 0
+					text: box.emptyText
+					color: DefaultStyle.main2_500_main
+					font.pixelSize: 11
+				}
+			}
+			background: Rectangle {
+				radius: 6
+				color: DefaultStyle.grey_0
+				border.width: 1
+				border.color: DefaultStyle.main2_200
+			}
+		}
+	}
+
 	// =====================================================================================
 	ColumnLayout {
 		anchors.fill: parent
@@ -525,6 +669,47 @@ Item {
 									cursorShape: Qt.PointingHandCursor
 									onClicked: numberBox.editText = numberBox.editText.slice(0, -1)
 									onPressAndHold: numberBox.editText = ""
+								}
+							}
+						}
+
+						// Microphone / speaker of the calls, changed on the spot (same lists and properties as the
+						// audio settings page; the choice is saved right away, like "Atender sozinho" below)
+						ColumnLayout {
+							Layout.fillWidth: true
+							Layout.fillHeight: false
+							Layout.topMargin: 4
+							spacing: 4
+							DeviceBox {
+								objectName: "dialCaptureDevice"
+								Layout.fillWidth: true
+								Layout.preferredHeight: 24
+								iconSource: AppIcons.microphone
+								//: "Microfone"
+								name: qsTr("abratel_device_microphone")
+								//: "Nenhum microfone"
+								emptyText: qsTr("abratel_device_no_microphone")
+								devices: SettingsCpp.captureDevices
+								current: SettingsCpp.captureDevice
+								onPicked: (device) => {
+									SettingsCpp.captureDevice = device
+									SettingsCpp.save()
+								}
+							}
+							DeviceBox {
+								objectName: "dialPlaybackDevice"
+								Layout.fillWidth: true
+								Layout.preferredHeight: 24
+								iconSource: AppIcons.speaker
+								//: "Alto-falante"
+								name: qsTr("abratel_device_speaker")
+								//: "Nenhum alto-falante"
+								emptyText: qsTr("abratel_device_no_speaker")
+								devices: SettingsCpp.playbackDevices
+								current: SettingsCpp.playbackDevice
+								onPicked: (device) => {
+									SettingsCpp.playbackDevice = device
+									SettingsCpp.save()
 								}
 							}
 						}

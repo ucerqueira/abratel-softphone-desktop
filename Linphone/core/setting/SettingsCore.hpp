@@ -351,6 +351,7 @@ public:
 	DECLARE_CORE_GETSET_MEMBER(QString, assistantThirdPartySipAccountDomain, AssistantThirdPartySipAccountDomain)
 	DECLARE_CORE_GETSET_MEMBER(QString, assistantThirdPartySipAccountTransport, AssistantThirdPartySipAccountTransport)
 	DECLARE_CORE_GETSET(bool, exitOnClose, ExitOnClose)
+	DECLARE_CORE_GETSET(bool, alwaysOnTop, AlwaysOnTop) // Abratel: main window above the other applications
 	DECLARE_CORE_GETSET(bool, syncLdapContacts, SyncLdapContacts)
 	DECLARE_CORE_GETSET(QString, configLocale, ConfigLocale)
 	// Read-only

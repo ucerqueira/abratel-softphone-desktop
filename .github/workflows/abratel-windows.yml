@@ -207,6 +207,9 @@ jobs:
             [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
             [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
             [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint d, UIntPtr e);
+            [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr h, int i);
+            [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+            [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
           }
           "@
           function Shot($name, $p) {
@@ -288,6 +291,44 @@ jobs:
               Click ($r.L + 160) ($r.T + 314); Start-Sleep 4
               Click ($r.L + [int]($w * 0.84)) $yTab; Start-Sleep 4; Shot '15-historico-com-chamada' $p
               "depois da chamada: saiu=$($p.HasExited)"
+              # 6.2.5.5: seletores de microfone / alto-falante embaixo do teclado (abertos) e "sempre visivel"
+              $h = $p.MainWindowHandle
+              function Estado($quando) { "sempre visivel [$quando]: topmost=$((([W]::GetWindowLong($h, -20)) -band 8) -ne 0) visivel=$([W]::IsWindowVisible($h)) minimizada=$([W]::IsIconic($h))" }
+              Click ($r.L + [int]($w * 0.16)) $yTab; Start-Sleep 3; Shot '16-discar-depois' $p
+              Click ($r.L + 150) ($r.T + 368); Start-Sleep 3; Shot '17-microfone-aberto' $p
+              [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1
+              Click ($r.L + 150) ($r.T + 396); Start-Sleep 3; Shot '18-alto-falante-aberto' $p
+              [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1
+              Estado 'padrao'
+              [W]::ShowWindow($h, 6) | Out-Null; Start-Sleep 2; Estado 'minimizada'
+              [W]::ShowWindow($h, 9) | Out-Null; Start-Sleep 2; Estado 'restaurada'
+              [W]::SetForegroundWindow($h) | Out-Null; Start-Sleep 1
+              # Configuracoes (janela propria, por cima da principal): foto da tela inteira
+              Click ($r.R - 32) ($r.T + 31 + 24); Start-Sleep 3
+              Click ($r.L + 153) ($r.T + 92); Start-Sleep 8; Shot '19-configuracoes' $null
+              # liga/desliga a chave "Manter a janela sempre visivel" pela acessibilidade (UI Automation) e confere a janela
+              try {
+                Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+                $AE = [System.Windows.Automation.AutomationElement]
+                $cond = New-Object System.Windows.Automation.PropertyCondition($AE::ProcessIdProperty, $p.Id)
+                $tops = $AE::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children, $cond)
+                "UIA: $($tops.Count) janela(s) do app"
+                $sw = $null
+                foreach ($t in $tops) {
+                  foreach ($e in $t.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+                    if ($e.Current.Name -like 'Manter a janela*' -and $e.Current.ControlType.ProgrammaticName -notmatch 'Text') { $sw = $e; break }
+                  }
+                  if ($sw) { break }
+                }
+                if ($sw) {
+                  $b = $sw.Current.BoundingRectangle
+                  "UIA: chave '$($sw.Current.Name)' ($($sw.Current.ControlType.ProgrammaticName)) em $([int]$b.X),$([int]$b.Y) $([int]$b.Width)x$([int]$b.Height)"
+                  $cx = [int]($b.X + $b.Width / 2); $cy = [int]($b.Y + $b.Height / 2)
+                  Click $cx $cy; Start-Sleep 4; Estado 'chave desligada'; Shot '20-sempre-visivel-desligado' $null
+                  if ($rc) { "linphonerc: $((Select-String -Path $rc.FullName -Pattern 'abratel_always_on_top' | ForEach-Object { $_.Line }) -join ' | ')" }
+                  Click $cx $cy; Start-Sleep 4; Estado 'chave religada'; Shot '21-sempre-visivel-religado' $null
+                } else { "UIA: chave 'Manter a janela...' nao encontrada" }
+              } catch { "UIA falhou: $_" }
             }
             Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
             Stop-Process -Id $srv.Id -Force -ErrorAction SilentlyContinue
