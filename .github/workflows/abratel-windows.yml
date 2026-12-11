@@ -263,6 +263,7 @@ jobs:
               $h = $p.MainWindowHandle
               function Estado($quando) { "sempre visivel [$quando]: topmost=$((([W]::GetWindowLong($h, -20)) -band 8) -ne 0) visivel=$([W]::IsWindowVisible($h)) minimizada=$([W]::IsIconic($h))" }
               [W]::SetForegroundWindow($h) | Out-Null
+              Estado 'ao abrir'
               $w = $r.R - $r.L
               $top = $r.T + 31                 # fim da barra de titulo
               $yTab = $top + 50 + 15           # campo do numero + meio da faixa das abas
@@ -273,17 +274,18 @@ jobs:
               Click ($r.L + [int]($w * 0.27)) $yBtn; Start-Sleep 2
               [System.Windows.Forms.SendKeys]::SendWait('Maria Teste{ENTER}'); Start-Sleep 1
               [System.Windows.Forms.SendKeys]::SendWait('931'); Start-Sleep 1; Shot '4b-contato-novo-formulario' $p
-              [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep 3; Shot '4c-contato-novo-na-lista' $p
+              [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep 3; Shot '4c-contato-novo-na-lista' $p; Estado 'depois do contato novo'
               Click ($r.R - 28) ($top + 50 + 30 + 19); Start-Sleep 2; Shot '4d-contato-menu' $p
               [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1
+              Estado 'depois do menu do contato'
               Click ($r.L + [int]($w * 0.84)) $yTab; Start-Sleep 5; Shot '5-historico' $p
               Click ($r.L + [int]($w * 0.16)) $yTab; Start-Sleep 3
               Click $xGear $yGear; Start-Sleep 3; Shot '6-menu' $p
               [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1
               # digita SEM clicar no campo (o teclado tem de cair no numero); Enter liga
-              [System.Windows.Forms.SendKeys]::SendWait('4004'); Start-Sleep 1; Shot '7-numero-digitado-sem-clicar' $p
+              [System.Windows.Forms.SendKeys]::SendWait('4004'); Start-Sleep 1; Shot '7-numero-digitado-sem-clicar' $p; Estado 'depois do menu da engrenagem'
               [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep -Milliseconds 1200; Shot '8-chamando' $p
-              Start-Sleep 6; Shot '9-em-chamada' $p
+              Start-Sleep 6; Shot '9-em-chamada' $p; Estado 'em chamada'
               # durante a chamada o teclado fisico manda DTMF
               [System.Windows.Forms.SendKeys]::SendWait('5'); Start-Sleep 2
               # botoes do cartao da chamada (posicoes relativas a janela)
@@ -298,7 +300,7 @@ jobs:
               Click ($r.L + [int]($w * 0.79)) ($r.T + 268); Start-Sleep 2; Shot '14-depois-de-falar-antes' $p
               Click ($r.L + [int]($w * 0.5)) ($r.T + 318); Start-Sleep 4
               Click ($r.L + [int]($w * 0.84)) $yTab; Start-Sleep 4; Shot '15-historico-com-duracao' $p
-              "depois da chamada: saiu=$($p.HasExited)"
+              "depois da chamada: saiu=$($p.HasExited)"; Estado 'depois da chamada'
               # seletores de microfone / alto-falante embaixo do teclado (abertos)
               Click ($r.L + [int]($w * 0.16)) $yTab; Start-Sleep 3
               Click ($r.L + [int]($w * 0.5)) ($r.T + 379); Start-Sleep 3; Shot '17-microfone-aberto' $p

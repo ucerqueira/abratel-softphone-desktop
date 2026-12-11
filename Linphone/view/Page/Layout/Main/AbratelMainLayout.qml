@@ -382,6 +382,8 @@ Item {
 		// "Não perturbe" left the screen: never leave it stuck on from an older version
 		if (SettingsCpp.dnd)
 			SettingsCpp.dnd = false
+		numberBox.currentIndex = -1
+		numberBox.editText = ""
 		applyHeight()
 		grabFocus()
 		fetchContacts(false)
@@ -773,6 +775,7 @@ Item {
 			}
 		}
 		popup: Control.Popup {
+			popupType: Control.Popup.Item
 			y: box.height + 2
 			width: box.width
 			height: Math.min(Math.max(deviceList.contentHeight, 26), 134) + 2
@@ -837,6 +840,7 @@ Item {
 				Accessible.name: qsTr("abratel_number_accessible_name")
 				onAccepted: mainItem.dial(editText)
 				onActivated: (index) => { editText = mainItem.recentList[index] }
+				popup.popupType: Control.Popup.Item
 				contentItem: Control.TextField {
 					id: numberField
 					text: numberBox.editText
@@ -847,10 +851,15 @@ Item {
 					horizontalAlignment: TextInput.AlignHCenter
 					verticalAlignment: TextInput.AlignVCenter
 					selectByMouse: true
-					//: "Digite o número"
-					placeholderText: qsTr("abratel_number_placeholder")
-					placeholderTextColor: DefaultStyle.main2_400
 					background: Item {}
+					Text {
+						anchors.centerIn: parent
+						visible: numberField.text.length === 0 && numberField.preeditText.length === 0
+						//: "Digite o número"
+						text: qsTr("abratel_number_placeholder")
+						color: DefaultStyle.main2_400
+						font.pixelSize: 18
+					}
 					onTextEdited: numberBox.editText = text
 					onAccepted: mainItem.dial(text)
 				}
@@ -893,16 +902,20 @@ Item {
 				label: qsTr("abratel_menu_accessible_name")
 				showLabel: false
 				iconSource: AppIcons.settings
-				Control.ToolTip.visible: menuHover.hovered
-				Control.ToolTip.delay: 600
-				//: "Configurações"
-				Control.ToolTip.text: qsTr("abratel_menu_settings")
 				HoverHandler {
 					id: menuHover
+				}
+				Control.ToolTip {
+					visible: menuHover.hovered && !mainMenu.visible
+					delay: 600
+					popupType: Control.Popup.Item
+					//: "Configurações"
+					text: qsTr("abratel_menu_settings")
 				}
 				onClicked: mainMenu.popup(menuButton, 0, menuButton.height)
 				Control.Menu {
 					id: mainMenu
+					popupType: Control.Popup.Item // drawn inside the window (see applyAlwaysOnTop in MainWindow)
 					Control.MenuItem {
 						//: "Configurações"
 						text: qsTr("abratel_menu_settings")
@@ -1200,6 +1213,7 @@ Item {
 					id: contactsTab
 					Control.Menu {
 						id: contactMenu
+						popupType: Control.Popup.Item
 						property var target: null
 						Control.MenuItem {
 							//: "Criar atalho"
@@ -2389,6 +2403,7 @@ Item {
 			}
 			Control.Popup {
 				id: accountSwitcher
+				popupType: Control.Popup.Item
 				x: 4
 				y: -height - 2
 				width: parent.width - 8
