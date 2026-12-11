@@ -596,7 +596,7 @@ int SettingsModel::getEchoCancellationCalibration() const {
 
 bool SettingsModel::getAutomaticallyRecordCallsEnabled() const {
 	mustBeInLinphoneThread(log().arg(Q_FUNC_INFO));
-	return !!mConfig->getInt(UiSection, "automatically_record_calls", 0);
+	return !!mConfig->getInt(UiSection, "automatically_record_calls", 1); // Abratel: on by default
 }
 
 void SettingsModel::setAutomaticallyRecordCallsEnabled(bool enabled) {
@@ -1109,6 +1109,8 @@ void SettingsModel::notifyConfigReady(){
 	DEFINE_NOTIFY_CONFIG_READY(autoStart, AutoStart)
 	DEFINE_NOTIFY_CONFIG_READY(exitOnClose, ExitOnClose)
 	DEFINE_NOTIFY_CONFIG_READY(alwaysOnTop, AlwaysOnTop)
+	DEFINE_NOTIFY_CONFIG_READY(dtmfSipInfo, DtmfSipInfo)
+	DEFINE_NOTIFY_CONFIG_READY(abratelContactsUrl, AbratelContactsUrl)
 	DEFINE_NOTIFY_CONFIG_READY(syncLdapContacts, SyncLdapContacts)
 	DEFINE_NOTIFY_CONFIG_READY(configLocale, ConfigLocale)
 	DEFINE_NOTIFY_CONFIG_READY(downloadFolder, DownloadFolder)
@@ -1220,6 +1222,27 @@ DEFINE_GETSET_CONFIG(SettingsModel,
 							AlwaysOnTop,
 							"abratel_always_on_top",
 							true) // Abratel: the window stays above the other applications by default (switch in Settings)
+DEFINE_GETSET_CONFIG_STRING(SettingsModel,
+							abratelContactsUrl,
+							AbratelContactsUrl,
+							"abratel_contacts_url",
+							"") // Abratel: set by the activation (provisioning) config
+
+// Abratel: how the DTMF tones are sent. RFC 2833/4733 (telephone-event in the RTP) is the default and what the
+// PABX expects (dtmf_mode=rfc4733); SIP INFO is the alternative. Never both, never none.
+bool SettingsModel::getDtmfSipInfo() const {
+	mustBeInLinphoneThread(log().arg(Q_FUNC_INFO));
+	auto core = CoreModel::getInstance()->getCore();
+	return core->getUseInfoForDtmf() && !core->getUseRfc2833ForDtmf();
+}
+void SettingsModel::setDtmfSipInfo(const bool &data) {
+	mustBeInLinphoneThread(log().arg(Q_FUNC_INFO));
+	auto core = CoreModel::getInstance()->getCore();
+	bool changed = getDtmfSipInfo() != data;
+	core->setUseInfoForDtmf(data);
+	core->setUseRfc2833ForDtmf(!data);
+	if (changed) emit dtmfSipInfoChanged(data);
+}
 DEFINE_GETSET_CONFIG(SettingsModel,
 						bool,
 						Bool,

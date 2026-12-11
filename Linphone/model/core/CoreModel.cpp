@@ -90,6 +90,15 @@ void CoreModel::start() {
 	QString userAgent = ToolModel::computeUserAgent(config);
 	mCore->setUserAgent(Utils::appStringToCoreString(userAgent), LINPHONESDK_VERSION);
 	mCore->start();
+	// Abratel: only the 8 kHz codecs (G.711 / G.729) are offered. With Opus or Speex the DTMF tones would go as
+	// telephone-event/48000 or /16000, which the PABX (Asterisk 18.12) does not understand: the keys did not work
+	// on IVRs. With 8 kHz codecs they go as telephone-event/8000.
+	for (auto &payloadType : mCore->getAudioPayloadTypes()) {
+		if (payloadType->getClockRate() != 8000) payloadType->enable(false);
+	}
+	// Abratel: DTMF is sent by RFC 2833 unless the user chose SIP INFO in Settings (never both, never none)
+	if (mCore->getUseInfoForDtmf() && mCore->getUseRfc2833ForDtmf()) mCore->setUseInfoForDtmf(false);
+	if (!mCore->getUseInfoForDtmf() && !mCore->getUseRfc2833ForDtmf()) mCore->setUseRfc2833ForDtmf(true);
 	migrate();
 	setPathAfterStart();
 	if (SettingsModel::clearLocalLdapFriendsUponStartup(config)) {

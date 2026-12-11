@@ -242,70 +242,94 @@ jobs:
             return $null
           }
           "Tela: $([System.Windows.Forms.SystemInformation]::VirtualScreen)"
-          # 1) primeira execucao, idioma do sistema do runner: tela de ativacao no tamanho padrao da janela
+          # 1) primeira execucao SEM forcar idioma (o runner e em ingles): tem de abrir em portugues
           $p = Run 'run1' 45
-          Shot '1-ativacao-en' $p
+          Shot '1-ativacao-windows-em-ingles' $p
           $r = Rect $p; if ($r) { "run1 janela: $($r.L),$($r.T) - $($r.R),$($r.B)  ($($r.R - $r.L) x $($r.B - $r.T))" }
           Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 3
           $rc = Get-ChildItem "$env:LOCALAPPDATA", "$env:APPDATA" -Recurse -Filter linphonerc -ErrorAction SilentlyContinue | Where-Object { $_.FullName -match 'abratel' } | Select-Object -First 1
           "linphonerc: $($rc.FullName)"
-          # 2) em portugues, ainda sem conta
-          $env:LINPHONE_FORCE_LANGUAGE = 'pt_BR'
-          $p = Run 'run2' 35
-          Shot '2-ativacao-pt' $p
-          Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 3
-          # 3) conta ficticia (ramal 928) num servidor SIP de mentira local (.github/abratel-sip-fake.py):
-          #    janela principal no tamanho padrao, cada aba, menu e uma chamada atendida
+          # 2) conta ficticia (ramal 928) num servidor SIP de mentira local (.github/abratel-sip-fake.py), que tambem
+          #    serve a lista de contatos da empresa (abratel_contacts_url) e conta os tons RFC 2833 recebidos
           if ($rc) {
             $srv = Start-Process python -ArgumentList '.github\abratel-sip-fake.py' -PassThru -NoNewWindow -RedirectStandardOutput 'shots\sip-fake.log' -RedirectStandardError 'shots\sip-fake.err.log'
-            $seed = "[sip]`ndefault_proxy=0`n`n[proxy_0]`nreg_proxy=<sip:127.0.0.1:5066;transport=udp>`nreg_identity=`"Teste CI`" <sip:928@127.0.0.1>`nreg_expires=3600`nreg_sendregister=1`n"
+            $seed = "[sip]`ndefault_proxy=0`n`n[proxy_0]`nreg_proxy=<sip:127.0.0.1:5066;transport=udp>`nreg_identity=`"Teste CI`" <sip:928@127.0.0.1>`nreg_expires=3600`nreg_sendregister=1`n`n[proxy_1]`nreg_proxy=<sip:127.0.0.1:5066;transport=udp>`nreg_identity=`"Teste CI 2`" <sip:929@127.0.0.1>`nreg_expires=3600`nreg_sendregister=1`n`n[ui]`nabratel_contacts_url=http://127.0.0.1:5067/contatos.json`n"
             [IO.File]::WriteAllText($rc.FullName, $seed)
             $p = Run 'run3' 40
             Shot '3-discar' $p
             $r = Rect $p
             if ($r) {
               "janela: $($r.L),$($r.T) - $($r.R),$($r.B)  ($($r.R - $r.L) x $($r.B - $r.T))"
-              [W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null
+              $h = $p.MainWindowHandle
+              function Estado($quando) { "sempre visivel [$quando]: topmost=$((([W]::GetWindowLong($h, -20)) -band 8) -ne 0) visivel=$([W]::IsWindowVisible($h)) minimizada=$([W]::IsIconic($h))" }
+              [W]::SetForegroundWindow($h) | Out-Null
               $w = $r.R - $r.L
-              $yTab = $r.T + 31 + 46 + 15      # barra de titulo + campo do numero + meio da faixa das abas
-              Click ($r.L + [int]($w * 0.5)) $yTab; Start-Sleep 5; Shot '4-contatos' $p
+              $top = $r.T + 31                 # fim da barra de titulo
+              $yTab = $top + 50 + 15           # campo do numero + meio da faixa das abas
+              $yBtn = $r.B - 8 - 24 - 8 - 14   # botoes do rodape de uma aba (acima da linha de estado)
+              $xGear = $r.R - 29; $yGear = $top + 26
+              # Contatos: lista da empresa baixada sozinha; contato novo (so nome + ramal); menu do contato
+              Click ($r.L + [int]($w * 0.5)) $yTab; Start-Sleep 5; Shot '4-contatos-da-empresa' $p
+              Click ($r.L + [int]($w * 0.27)) $yBtn; Start-Sleep 2
+              [System.Windows.Forms.SendKeys]::SendWait('Maria Teste{ENTER}'); Start-Sleep 1
+              [System.Windows.Forms.SendKeys]::SendWait('931'); Start-Sleep 1; Shot '4b-contato-novo-formulario' $p
+              [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep 3; Shot '4c-contato-novo-na-lista' $p
+              Click ($r.R - 28) ($top + 50 + 30 + 19); Start-Sleep 2; Shot '4d-contato-menu' $p
+              [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1
               Click ($r.L + [int]($w * 0.84)) $yTab; Start-Sleep 5; Shot '5-historico' $p
               Click ($r.L + [int]($w * 0.16)) $yTab; Start-Sleep 3
-              Click ($r.R - 32) ($r.T + 31 + 24); Start-Sleep 3; Shot '6-menu' $p
+              Click $xGear $yGear; Start-Sleep 3; Shot '6-menu' $p
               [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1
-              # chamada para um numero qualquer (nao ha servidor: so para ver o painel de chamada dentro da janela)
-              Click ($r.L + [int]($w * 0.4)) ($r.T + 31 + 24); Start-Sleep 1
-              [System.Windows.Forms.SendKeys]::SendWait('4004'); Start-Sleep 1; Shot '7-numero-digitado' $p
+              # digita SEM clicar no campo (o teclado tem de cair no numero); Enter liga
+              [System.Windows.Forms.SendKeys]::SendWait('4004'); Start-Sleep 1; Shot '7-numero-digitado-sem-clicar' $p
               [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep -Milliseconds 1200; Shot '8-chamando' $p
               Start-Sleep 6; Shot '9-em-chamada' $p
-              # botoes do cartao da chamada (posicoes medidas na foto 9, relativas a janela)
-              $xL = $r.L + 91; $xR = $r.L + 227; $yRow1 = $r.T + 192; $yRow2 = $r.T + 228
+              # durante a chamada o teclado fisico manda DTMF
+              [System.Windows.Forms.SendKeys]::SendWait('5'); Start-Sleep 2
+              # botoes do cartao da chamada (posicoes relativas a janela)
+              $xL = $r.L + [int]($w * 0.29); $xR = $r.L + [int]($w * 0.72); $yRow1 = $r.T + 196; $yRow2 = $r.T + 232
               Click $xL $yRow1; Start-Sleep 2; Click $xR $yRow1; Start-Sleep 5; Shot '10-mudo-e-espera' $p
               Click $xR $yRow1; Start-Sleep 5; Click $xL $yRow1; Start-Sleep 1
               Click $xR $yRow2; Start-Sleep 2; Shot '11-teclado-dtmf' $p
               Click $xR $yRow2; Start-Sleep 2
               Click $xL $yRow2; Start-Sleep 2; Shot '12-transferir-campo' $p
               [System.Windows.Forms.SendKeys]::SendWait('929{ENTER}'); Start-Sleep 4; Shot '13-transferencia-enviada' $p
-              # "Falar antes" fecha o aviso; depois desliga e confere o historico
-              Click ($r.L + 250) ($r.T + 264); Start-Sleep 2; Shot '14-depois-de-falar-antes' $p
-              Click ($r.L + 160) ($r.T + 314); Start-Sleep 4
-              Click ($r.L + [int]($w * 0.84)) $yTab; Start-Sleep 4; Shot '15-historico-com-chamada' $p
+              # "Falar antes" fecha o aviso; depois desliga e confere o historico (com a duracao da conversa)
+              Click ($r.L + [int]($w * 0.79)) ($r.T + 268); Start-Sleep 2; Shot '14-depois-de-falar-antes' $p
+              Click ($r.L + [int]($w * 0.5)) ($r.T + 318); Start-Sleep 4
+              Click ($r.L + [int]($w * 0.84)) $yTab; Start-Sleep 4; Shot '15-historico-com-duracao' $p
               "depois da chamada: saiu=$($p.HasExited)"
-              # 6.2.5.5: seletores de microfone / alto-falante embaixo do teclado (abertos) e "sempre visivel"
-              $h = $p.MainWindowHandle
-              function Estado($quando) { "sempre visivel [$quando]: topmost=$((([W]::GetWindowLong($h, -20)) -band 8) -ne 0) visivel=$([W]::IsWindowVisible($h)) minimizada=$([W]::IsIconic($h))" }
-              Click ($r.L + [int]($w * 0.16)) $yTab; Start-Sleep 3; Shot '16-discar-depois' $p
-              Click ($r.L + 150) ($r.T + 368); Start-Sleep 3; Shot '17-microfone-aberto' $p
+              # seletores de microfone / alto-falante embaixo do teclado (abertos)
+              Click ($r.L + [int]($w * 0.16)) $yTab; Start-Sleep 3
+              Click ($r.L + [int]($w * 0.5)) ($r.T + 379); Start-Sleep 3; Shot '17-microfone-aberto' $p
               [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1
-              Click ($r.L + 150) ($r.T + 396); Start-Sleep 3; Shot '18-alto-falante-aberto' $p
+              Click ($r.L + [int]($w * 0.5)) ($r.T + 407); Start-Sleep 3; Shot '18-alto-falante-aberto' $p
               [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1
+              # sempre visivel: padrao, minimizar e restaurar
               Estado 'padrao'
               [W]::ShowWindow($h, 6) | Out-Null; Start-Sleep 2; Estado 'minimizada'
               [W]::ShowWindow($h, 9) | Out-Null; Start-Sleep 2; Estado 'restaurada'
               [W]::SetForegroundWindow($h) | Out-Null; Start-Sleep 1
+              # Atalhos: tela de cadastro, um atalho novo, e a janela cresce para caber
+              Click $xGear $yGear; Start-Sleep 3
+              Click ($r.L + [int]($w * 0.6)) ($top + 44 + 60); Start-Sleep 3; Shot '19-atalhos' $p
+              Click ($r.L + [int]($w * 0.5)) ($yBtn - 34); Start-Sleep 2
+              Click ($r.L + [int]($w * 0.3)) ($top + 171); Start-Sleep 1
+              [System.Windows.Forms.SendKeys]::SendWait('Portaria{TAB}900'); Start-Sleep 1; Shot '20-atalho-novo' $p
+              Click ($r.L + [int]($w * 0.27)) $yBtn; Start-Sleep 3; Shot '21-discar-com-atalho' $p
+              $r2 = Rect $p; if ($r2) { "janela depois do atalho: $($r2.R - $r2.L) x $($r2.B - $r2.T)"; $r = $r2; $yBtn = $r.B - 8 - 24 - 8 - 14 }
+              # Contas: a conta Abratel sem detalhes, formulario de conta manual; troca de conta na linha de estado
+              Click $xGear $yGear; Start-Sleep 3
+              Click ($r.L + [int]($w * 0.6)) ($top + 44 + 100); Start-Sleep 3; Shot '21b-contas' $p
+              Click ($r.L + [int]($w * 0.27)) $yBtn; Start-Sleep 2; Shot '21c-conta-nova-formulario' $p
+              Click ($r.L + [int]($w * 0.73)) $yBtn; Start-Sleep 1
+              Click ($r.L + [int]($w * 0.73)) $yBtn; Start-Sleep 2
+              Click ($r.L + [int]($w * 0.5)) ($r.B - 8 - 12); Start-Sleep 2; Shot '21d-troca-de-conta' $p
+              [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1
               # Configuracoes (janela propria, por cima da principal): foto da tela inteira
-              Click ($r.R - 32) ($r.T + 31 + 24); Start-Sleep 3
-              Click ($r.L + 153) ($r.T + 92); Start-Sleep 8; Shot '19-configuracoes' $null
+              [W]::SetForegroundWindow($h) | Out-Null; Start-Sleep 1
+              Click $xGear $yGear; Start-Sleep 3
+              Click ($r.L + [int]($w * 0.6)) ($top + 44 + 20); Start-Sleep 8; Shot '22-configuracoes' $null
               # liga/desliga a chave "Manter a janela sempre visivel" pela acessibilidade (UI Automation) e confere a janela
               try {
                 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
@@ -324,14 +348,32 @@ jobs:
                   $b = $sw.Current.BoundingRectangle
                   "UIA: chave '$($sw.Current.Name)' ($($sw.Current.ControlType.ProgrammaticName)) em $([int]$b.X),$([int]$b.Y) $([int]$b.Width)x$([int]$b.Height)"
                   $cx = [int]($b.X + $b.Width / 2); $cy = [int]($b.Y + $b.Height / 2)
-                  Click $cx $cy; Start-Sleep 4; Estado 'chave desligada'; Shot '20-sempre-visivel-desligado' $null
-                  if ($rc) { "linphonerc: $((Select-String -Path $rc.FullName -Pattern 'abratel_always_on_top' | ForEach-Object { $_.Line }) -join ' | ')" }
-                  Click $cx $cy; Start-Sleep 4; Estado 'chave religada'; Shot '21-sempre-visivel-religado' $null
+                  Click $cx $cy; Start-Sleep 4; Estado 'chave desligada'; Shot '23-sempre-visivel-desligado' $null
+                  "linphonerc: $((Select-String -Path $rc.FullName -Pattern 'abratel_always_on_top' | ForEach-Object { $_.Line }) -join ' | ')"
+                  Click $cx $cy; Start-Sleep 4; Estado 'chave religada'
                 } else { "UIA: chave 'Manter a janela...' nao encontrada" }
               } catch { "UIA falhou: $_" }
             }
+            Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 3
+            # 3) abre de novo: o contato e o atalho criados tem de continuar la
+            $p = Run 'run4' 35
+            Shot '24-reinicio-discar' $p
+            $r = Rect $p
+            if ($r) {
+              $w = $r.R - $r.L
+              Click ($r.L + [int]($w * 0.5)) ($r.T + 31 + 50 + 15); Start-Sleep 4; Shot '25-reinicio-contatos' $p
+            }
             Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
             Stop-Process -Id $srv.Id -Force -ErrorAction SilentlyContinue
+            # o que os logs dizem
+            "--- servidor de mentira (SDP da oferta, tons RFC 2833 recebidos, contatos servidos)"
+            Get-Content shots\sip-fake.log -ErrorAction SilentlyContinue | Select-String 'telephone-event|rtpmap|RTP|HTTP' | ForEach-Object { $_.Line }
+            "--- DTMF no app"
+            Select-String -Path shots\run3.out.log, shots\run3.err.log -Pattern 'Send dtmf|Cannot send dtmf|Finished sending RFC2833' -ErrorAction SilentlyContinue | Select-Object -First 12 | ForEach-Object { $_.Line }
+            "--- gravacoes"
+            Get-ChildItem "$env:USERPROFILE\Documents" -Recurse -Include *.mkv, *.wav -ErrorAction SilentlyContinue | ForEach-Object { "{0}  {1} bytes" -f $_.FullName, $_.Length }
+            "--- avisos de QML"
+            Select-String -Path shots\run*.out.log, shots\run*.err.log -Pattern 'qrc:.*\.qml|\.qml:\d+' -ErrorAction SilentlyContinue | Where-Object { $_.Line -match 'Abratel|CallSettingsLayout|MainWindow|TypeError|ReferenceError|is not defined|Cannot' } | Select-Object -First 60 | ForEach-Object { $_.Line }
           }
           Get-ChildItem "$env:LOCALAPPDATA\abratel-softphone" -Recurse -Filter *.log -ErrorAction SilentlyContinue | Select-Object -First 3 | ForEach-Object { Copy-Item $_.FullName "shots\app-$($_.Name)" }
           Get-ChildItem shots | ForEach-Object { "{0}  {1}" -f $_.Name, $_.Length }

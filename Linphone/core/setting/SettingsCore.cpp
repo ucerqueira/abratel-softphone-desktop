@@ -152,6 +152,8 @@ SettingsCore::SettingsCore(QObject *parent) : QObject(parent) {
 	INIT_CORE_MEMBER(AutoStart, settingsModel)
 	INIT_CORE_MEMBER(ExitOnClose, settingsModel)
 	INIT_CORE_MEMBER(AlwaysOnTop, settingsModel) // Abratel
+	INIT_CORE_MEMBER(DtmfSipInfo, settingsModel)
+	INIT_CORE_MEMBER(AbratelContactsUrl, settingsModel)
 	INIT_CORE_MEMBER(SyncLdapContacts, settingsModel)
 	INIT_CORE_MEMBER(ConfigLocale, settingsModel)
 	INIT_CORE_MEMBER(DownloadFolder, settingsModel)
@@ -242,6 +244,8 @@ SettingsCore::SettingsCore(const SettingsCore &settingsCore) {
 	mAssistantThirdPartySipAccountTransport = settingsCore.mAssistantThirdPartySipAccountTransport;
 	mExitOnClose = settingsCore.mExitOnClose;
 	mAlwaysOnTop = settingsCore.mAlwaysOnTop; // Abratel
+	mDtmfSipInfo = settingsCore.mDtmfSipInfo;
+	mAbratelContactsUrl = settingsCore.mAbratelContactsUrl;
 	mSyncLdapContacts = settingsCore.mSyncLdapContacts;
 	mIpv6Enabled = settingsCore.mIpv6Enabled;
 	mAutoStart = settingsCore.mAutoStart;
@@ -370,6 +374,8 @@ void SettingsCore::reloadSettings() {
 	setAutoStart(settingsModel->getAutoStart());
 	setExitOnClose(settingsModel->getExitOnClose());
 	setAlwaysOnTop(settingsModel->getAlwaysOnTop()); // Abratel
+	setDtmfSipInfo(settingsModel->getDtmfSipInfo());
+	setAbratelContactsUrl(settingsModel->getAbratelContactsUrl());
 	setSyncLdapContacts(settingsModel->getSyncLdapContacts());
 	setConfigLocale(settingsModel->getConfigLocale());
 	setDownloadFolder(settingsModel->getDownloadFolder());
@@ -689,6 +695,10 @@ void SettingsCore::setSelf(QSharedPointer<SettingsCore> me) {
 	// Abratel: "Manter a janela sempre visível"
 	DEFINE_CORE_GETSET_CONNECT(mSettingsModelConnection, SettingsCore, SettingsModel, settingsModel, bool, alwaysOnTop,
 	                           AlwaysOnTop)
+	DEFINE_CORE_GETSET_CONNECT(mSettingsModelConnection, SettingsCore, SettingsModel, settingsModel, bool, dtmfSipInfo,
+	                           DtmfSipInfo)
+	DEFINE_CORE_GETSET_CONNECT(mSettingsModelConnection, SettingsCore, SettingsModel, settingsModel, QString,
+	                           abratelContactsUrl, AbratelContactsUrl)
 	DEFINE_CORE_GETSET_CONNECT(mSettingsModelConnection, SettingsCore, SettingsModel, settingsModel, bool,
 	                           syncLdapContacts, SyncLdapContacts)
 	DEFINE_CORE_GETSET_CONNECT(mSettingsModelConnection, SettingsCore, SettingsModel, settingsModel, QString,
@@ -809,6 +819,8 @@ void SettingsCore::reset(const SettingsCore &settingsCore) {
 	setAssistantThirdPartySipAccountTransport(settingsCore.mAssistantThirdPartySipAccountTransport);
 	setExitOnClose(settingsCore.mExitOnClose);
 	setAlwaysOnTop(settingsCore.mAlwaysOnTop); // Abratel
+	setDtmfSipInfo(settingsCore.mDtmfSipInfo);
+	setAbratelContactsUrl(settingsCore.mAbratelContactsUrl);
 	setSyncLdapContacts(settingsCore.mSyncLdapContacts);
 	setCardDAVMinCharForResearch(settingsCore.mCardDAVMinCharForResearch);
 	setIpv6Enabled(settingsCore.mIpv6Enabled);
@@ -1406,6 +1418,14 @@ bool SettingsCore::getAlwaysOnTop() const {
 	return mAlwaysOnTop;
 }
 
+bool SettingsCore::getDtmfSipInfo() const {
+	return mDtmfSipInfo;
+}
+
+QString SettingsCore::getAbratelContactsUrl() const {
+	return mAbratelContactsUrl;
+}
+
 bool SettingsCore::getSyncLdapContacts() const {
 	return mSyncLdapContacts;
 }
@@ -1511,6 +1531,8 @@ void SettingsCore::writeIntoModel(std::shared_ptr<SettingsModel> model) const {
 	model->setAssistantThirdPartySipAccountTransport(mAssistantThirdPartySipAccountTransport);
 	model->setExitOnClose(mExitOnClose);
 	model->setAlwaysOnTop(mAlwaysOnTop); // Abratel
+	model->setDtmfSipInfo(mDtmfSipInfo);
+	model->setAbratelContactsUrl(mAbratelContactsUrl);
 	model->setSyncLdapContacts(mSyncLdapContacts);
 	model->setIpv6Enabled(mIpv6Enabled);
 	model->setAutoStart(mAutoStart);
@@ -1606,6 +1628,8 @@ void SettingsCore::writeFromModel(const std::shared_ptr<SettingsModel> &model) {
 	mAutoStart = model->getAutoStart();
 	mExitOnClose = model->getExitOnClose();
 	mAlwaysOnTop = model->getAlwaysOnTop(); // Abratel
+	mDtmfSipInfo = model->getDtmfSipInfo();
+	mAbratelContactsUrl = model->getAbratelContactsUrl();
 	mSyncLdapContacts = model->getSyncLdapContacts();
 	mCardDAVMinCharForResearch = model->getCardDAVMinCharResearch();
 	mIpv6Enabled = model->getIpv6Enabled();

@@ -52,7 +52,7 @@ ec_filter=MSWebRTCAEC
 # Abratel: no linphone.org account creation, no manual SIP form: the account only comes from the portal's activation link
 assistant_hide_create_account=1
 assistant_hide_third_party_account=1
-max_account=1
+max_account=0
 # Abratel: never show the server / full SIP URI, only the extension and the name
 hide_sip_addresses=1
 # Abratel: no chat nor meetings (not available on the PABX), no account technical screen

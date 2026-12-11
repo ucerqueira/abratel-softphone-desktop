@@ -17,10 +17,11 @@ AbstractWindow {
     property int initialWidth
     property int initialHeight
     // Abratel Phone: small tool window in the MicroSIP style (plain logical pixels), it remembers where it was.
-    width: 300
+    // (the main screen sets the height from its content: see wantedHeight in AbratelMainLayout)
+    width: 320
     height: 520
-    minimumWidth: 280
-    minimumHeight: 470 // room for the microphone / speaker selectors under the keypad
+    minimumWidth: 320
+    minimumHeight: 440
     maximumWidth: 420
     maximumHeight: 760
     Settings {
@@ -28,7 +29,7 @@ AbstractWindow {
         category: "abratel-window"
         property int winX: -1
         property int winY: -1
-        property int winW: 300
+        property int winW: 320
         property int winH: 520
     }
     property bool geometryReady: false
@@ -61,7 +62,14 @@ AbstractWindow {
     // Only this one bit is changed on the current flags, and the window is shown again if the platform hid it while
     // changing them. Popups, menus and the Settings window belong to this window, so they stay above it.
     function applyAlwaysOnTop() {
-        var wanted = SettingsCpp.alwaysOnTop ? (flags | Qt.WindowStaysOnTopHint) : (flags & ~Qt.WindowStaysOnTopHint)
+        // On Windows, Qt only gives the default title bar and buttons to a window whose flags are EXACTLY Qt.Window:
+        // with any extra flag (the on-top one) the title bar disappears (seen in the CI screenshots of 6.2.5.5).
+        // So the title bar, the system menu and the minimize / close buttons are always asked for explicitly
+        // (no maximize button: the window has the size of its content).
+        var base = flags & ~Qt.WindowStaysOnTopHint
+        if (base === Qt.Window)
+            base = Qt.Window | Qt.WindowTitleHint | Qt.WindowSystemMenuHint | Qt.WindowMinimizeButtonHint | Qt.WindowCloseButtonHint
+        var wanted = SettingsCpp.alwaysOnTop ? (base | Qt.WindowStaysOnTopHint) : base
         if (wanted === flags) return
         var wasVisible = visible
         var previousVisibility = visibility

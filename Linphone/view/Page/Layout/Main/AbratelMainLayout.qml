@@ -71,11 +71,320 @@ Item {
 		showCurrentCall: true
 	}
 
-	// --- Recent numbers (dropdown of the number field) ---
+	// --- Local data of the user (recent numbers, shortcuts, contacts): JSON texts in the app settings ---
 	Settings {
 		id: recentStore
 		category: "abratel"
 		property string recentNumbers: ""
+		property string shortcuts: ""        // [{nome, numero, tipo: "ligar" | "dtmf", ativo}]
+		property string builtinOff: ""       // built-in shortcuts turned off: "caixa,captura"
+		property string ownContacts: ""      // [{nome, ramal, telefone, whatsapp, email}] added by the user
+		property string hiddenContacts: ""   // ["ramal", ...] company contacts hidden by the user
+		property string serverContacts: ""   // last list downloaded from the company (abratel_contacts_url)
+		property string serverCompany: ""
+		property string manualAccounts: ""   // accounts added by hand: [{nome, usuario, servidor, porta, transporte}]
+	}
+	function parseList(text) {
+		try {
+			var v = JSON.parse(text)
+			return Array.isArray(v) ? v : []
+		} catch (e) {
+			return []
+		}
+	}
+	function say(text, isError) {
+		mainItem.noticeIsError = isError === true
+		mainItem.notice = text
+		noticeTimer.restart()
+	}
+
+	// --- Accounts. The account that came from the activation link is the Abratel one: it is only ever shown as
+	//     "Ramal N · Abratel" (no server, user or password). The accounts added by hand are the ones written in
+	//     the local store (manualAccounts, matched by user@server): only those show their details. ---
+	property var manualAccounts: parseList(recentStore.manualAccounts)
+	function manualInfo(acc) {
+		var id = acc && acc.core ? String(acc.core.identityAddress).toLowerCase() : ""
+		if (id.length === 0)
+			return null
+		for (var i = 0; i < manualAccounts.length; ++i) {
+			var m = manualAccounts[i]
+			if (id.indexOf((m.usuario + "@" + m.servidor).toLowerCase()) >= 0)
+				return m
+		}
+		return null
+	}
+	function accountLabel(acc) {
+		var m = manualInfo(acc)
+		if (m)
+			return m.nome.length > 0 ? m.nome : m.usuario
+		//: "Ramal %1 · Abratel"
+		return qsTr("abratel_account_abratel_label").arg(acc && acc.core ? ext(UtilsCpp.getUsername(acc.core.identityAddress)) : "")
+	}
+	function accountStateText(acc) {
+		var st = acc && acc.core ? acc.core.registrationState : LinphoneEnums.RegistrationState.None
+		return st === LinphoneEnums.RegistrationState.Ok ? qsTr("abratel_status_connected")
+			 : st === LinphoneEnums.RegistrationState.Progress || st === LinphoneEnums.RegistrationState.Refreshing ? qsTr("abratel_status_connecting")
+			 : st === LinphoneEnums.RegistrationState.Failed ? qsTr("abratel_status_failed") : qsTr("abratel_status_disconnected")
+	}
+	function accountStateColor(acc) {
+		var st = acc && acc.core ? acc.core.registrationState : LinphoneEnums.RegistrationState.None
+		return st === LinphoneEnums.RegistrationState.Ok ? cGreen : st === LinphoneEnums.RegistrationState.Failed ? cRed : DefaultStyle.main2_400
+	}
+	function forgetManualAccount(info) {
+		recentStore.manualAccounts = JSON.stringify(manualAccounts.filter(function (m) {
+			return !(m.usuario === info.usuario && m.servidor === info.servidor)
+		}))
+	}
+
+	// --- Shortcuts (speed dial), like MicroSIP: the user's own first, the two built-in ones last ---
+	readonly property var builtinShortcuts: [
+		//: "Caixa postal"
+		{ fixo: "caixa", nome: qsTr("abratel_shortcut_voicemail"), numero: "*97", tipo: "ligar" },
+		//: "Captura"
+		{ fixo: "captura", nome: qsTr("abratel_shortcut_pickup"), numero: "*8", tipo: "ligar" }
+	]
+	property var userShortcuts: parseList(recentStore.shortcuts)
+	property var builtinOff: recentStore.builtinOff.length > 0 ? recentStore.builtinOff.split(",") : []
+	property var allShortcuts: {
+		var list = []
+		for (var i = 0; i < userShortcuts.length; ++i) {
+			var u = userShortcuts[i] || {}
+			list.push({ fixo: "", nome: String(u.nome || ""), numero: String(u.numero || ""),
+						tipo: u.tipo === "dtmf" ? "dtmf" : "ligar", ativo: u.ativo !== false })
+		}
+		for (var j = 0; j < builtinShortcuts.length; ++j) {
+			var b = builtinShortcuts[j]
+			list.push({ fixo: b.fixo, nome: b.nome, numero: b.numero, tipo: b.tipo, ativo: builtinOff.indexOf(b.fixo) < 0 })
+		}
+		return list
+	}
+	property var activeShortcuts: allShortcuts.filter(function (x) { return x.ativo && x.nome.length > 0 && x.numero.length > 0 })
+	property var dtmfShortcuts: activeShortcuts.filter(function (x) { return x.tipo === "dtmf" })
+	function sendTones(call, digits) {
+		if (call && call.core && call.core.dtmfSendable) {
+			call.core.lSendDtmf(digits)
+			return true
+		}
+		return false
+	}
+	function runShortcut(shortcut) {
+		if (shortcut.tipo === "dtmf") {
+			if (!sendTones(callsModel.currentCall, shortcut.numero))
+				//: "Tons DTMF: só durante uma chamada"
+				say(qsTr("abratel_shortcut_dtmf_needs_call"), true)
+		} else {
+			dial(shortcut.numero)
+		}
+	}
+	function addShortcut(nome, numero) {
+		var list = userShortcuts.slice()
+		list.push({ nome: nome, numero: numero, tipo: "ligar", ativo: true })
+		recentStore.shortcuts = JSON.stringify(list)
+		//: "Atalho criado"
+		say(qsTr("abratel_shortcut_created"), false)
+	}
+
+	// --- Contacts: the company list (downloaded, read-only) + the user's own; both kept in the local store ---
+	function cleanContact(c) {
+		if (!c)
+			return null
+		var nome = String(c.nome || "").trim()
+		var ramal = String(c.ramal || "").trim()
+		if (nome.length === 0 || ramal.length === 0)
+			return null
+		return { nome: nome, ramal: ramal, telefone: String(c.telefone || "").trim(),
+				 whatsapp: String(c.whatsapp || "").trim(), email: String(c.email || "").trim() }
+	}
+	function cleanContacts(list) {
+		var out = []
+		for (var i = 0; i < list.length; ++i) {
+			var c = cleanContact(list[i])
+			if (c)
+				out.push(c)
+		}
+		return out
+	}
+	property var serverContacts: cleanContacts(parseList(recentStore.serverContacts))
+	property var ownContacts: cleanContacts(parseList(recentStore.ownContacts))
+	property var hiddenRamais: parseList(recentStore.hiddenContacts)
+	property bool showHidden: false
+	property int hiddenCount: serverContacts.filter(function (c) { return hiddenRamais.indexOf(c.ramal) >= 0 }).length
+	onHiddenCountChanged: if (hiddenCount === 0) showHidden = false
+	property string contactFilter: tabs.currentIndex === 1 ? numberBox.editText.trim().toLowerCase() : ""
+	property var contactList: {
+		var out = []
+		var f = contactFilter
+		var sources = [ownContacts, serverContacts]
+		for (var k = 0; k < 2; ++k) {
+			for (var i = 0; i < sources[k].length; ++i) {
+				var c = sources[k][i]
+				var hidden = k === 1 && hiddenRamais.indexOf(c.ramal) >= 0
+				if (hidden && !showHidden)
+					continue
+				if (f.length > 0 && c.nome.toLowerCase().indexOf(f) < 0 && c.ramal.toLowerCase().indexOf(f) < 0)
+					continue
+				out.push({ nome: c.nome, ramal: c.ramal, telefone: c.telefone, whatsapp: c.whatsapp, email: c.email,
+						   proprio: k === 0, oculto: hidden })
+			}
+		}
+		out.sort(function (a, b) { return a.nome.localeCompare(b.nome) })
+		return out
+	}
+	function contactName(number) {
+		var n = ext(number)
+		if (n.length === 0)
+			return ""
+		var sources = [ownContacts, serverContacts]
+		for (var k = 0; k < 2; ++k)
+			for (var i = 0; i < sources[k].length; ++i)
+				if (sources[k][i].ramal === n)
+					return sources[k][i].nome
+		return ""
+	}
+	function setContactHidden(ramal, hide) {
+		var list = hiddenRamais.filter(function (r) { return r !== ramal })
+		if (hide)
+			list.push(ramal)
+		recentStore.hiddenContacts = JSON.stringify(list)
+	}
+	function saveOwnContact(contact) {
+		var list = ownContacts.filter(function (c) { return c.ramal !== contact.ramal })
+		list.push(contact)
+		recentStore.ownContacts = JSON.stringify(list)
+	}
+	function removeOwnContact(ramal) {
+		recentStore.ownContacts = JSON.stringify(ownContacts.filter(function (c) { return c.ramal !== ramal }))
+	}
+	// Company contacts: GET on the URL that came with the activation ([ui] abratel_contacts_url), at each start,
+	// when the URL arrives and on "Atualizar". No URL or a failed download: nothing changes, nothing is shown
+	// (only the manual "Atualizar" tells the result).
+	property bool contactsLoading: false
+	function fetchContacts(manual) {
+		var url = String(SettingsCpp.abratelContactsUrl || "").trim()
+		if (url.toLowerCase().indexOf("https://") !== 0 && url.toLowerCase().indexOf("http://") !== 0) {
+			if (manual)
+				//: "Sem lista de contatos da empresa"
+				say(qsTr("abratel_contacts_no_source"), true)
+			return
+		}
+		if (contactsLoading)
+			return
+		contactsLoading = true
+		var xhr = new XMLHttpRequest()
+		xhr.onreadystatechange = function () {
+			if (xhr.readyState !== XMLHttpRequest.DONE)
+				return
+			mainItem.contactsLoading = false
+			var ok = false
+			if (xhr.status === 200) {
+				try {
+					var data = JSON.parse(xhr.responseText)
+					if (data && Array.isArray(data.contatos)) {
+						recentStore.serverContacts = JSON.stringify(mainItem.cleanContacts(data.contatos))
+						recentStore.serverCompany = String(data.empresa || "")
+						ok = true
+					}
+				} catch (e) {
+				}
+			}
+			console.info("[Abratel] contatos da empresa:", ok ? mainItem.serverContacts.length + " contato(s)" : "falhou, HTTP " + xhr.status)
+			if (manual) {
+				if (ok)
+					//: "Contatos atualizados"
+					mainItem.say(qsTr("abratel_contacts_updated"), false)
+				else
+					//: "Não foi possível atualizar os contatos"
+					mainItem.say(qsTr("abratel_contacts_update_failed"), true)
+			}
+		}
+		xhr.open("GET", url)
+		xhr.setRequestHeader("Accept", "application/json")
+		xhr.send()
+	}
+	Connections {
+		target: SettingsCpp
+		function onAbratelContactsUrlChanged() { mainItem.fetchContacts(false) }
+	}
+	// (right after the activation the URL may reach the settings a moment after this screen opens)
+	Timer {
+		interval: 8000
+		running: true
+		onTriggered: if (mainItem.serverContacts.length === 0) mainItem.fetchContacts(false)
+	}
+
+	// --- Keyboard: typing anywhere goes to the number field (digits, * # +, Backspace, Enter = call);
+	//     during a call the digits are sent as DTMF. Text fields keep their own typing. ---
+	function grabFocus() {
+		if (callPanel.visible)
+			callPanel.forceActiveFocus()
+		else if (accountsPanel.visible)
+			accountsPanel.forceActiveFocus()
+		else if (shortcutsPanel.visible)
+			shortcutsPanel.forceActiveFocus()
+		else if (tabs.currentIndex === 0)
+			numberField.forceActiveFocus()
+		else if (!mainItem.activeFocus)
+			mainItem.forceActiveFocus()
+	}
+	Keys.onPressed: (event) => {
+		if (event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))
+			return
+		var t = event.text
+		if (callPanel.visible) {
+			if (t.length === 1 && "0123456789*#".indexOf(t) >= 0 && sendTones(callsModel.currentCall, t))
+				event.accepted = true
+			return
+		}
+		if (shortcutsPanel.visible || accountsPanel.visible)
+			return
+		// (on the Contatos tab the field is the search: letters go there too)
+		if (t.length === 1 && ("0123456789*#+".indexOf(t) >= 0 || (tabs.currentIndex === 1 && t >= " "))) {
+			numberBox.editText = numberBox.editText + t
+			event.accepted = true
+		} else if (event.key === Qt.Key_Backspace) {
+			numberBox.editText = numberBox.editText.slice(0, -1)
+			event.accepted = true
+		} else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+			mainItem.dial(numberBox.editText)
+			event.accepted = true
+		}
+	}
+	Connections {
+		target: mainItem.Window.window
+		function onActiveChanged() {
+			if (mainItem.Window.window.active)
+				mainItem.grabFocus()
+		}
+	}
+	MouseArea {
+		// a click on an empty part of the window keeps the typing in the number field
+		anchors.fill: parent
+		onPressed: (mouse) => {
+			mainItem.grabFocus()
+			mouse.accepted = false
+		}
+	}
+
+	// --- The window takes the height of its content (keypad + selectors + shortcuts), like MicroSIP ---
+	readonly property int wantedHeight: Math.max(440, 50 + 30 + dialColumn.implicitHeight + 2 * pad + 24)
+	function applyHeight() {
+		var w = mainItem.Window.window
+		if (!w)
+			return
+		if (wantedHeight > w.maximumHeight)
+			w.maximumHeight = wantedHeight
+		w.minimumHeight = wantedHeight
+		w.maximumHeight = wantedHeight
+		w.height = wantedHeight
+	}
+	onWantedHeightChanged: applyHeight()
+	Component.onCompleted: {
+		// "Não perturbe" left the screen: never leave it stuck on from an older version
+		if (SettingsCpp.dnd)
+			SettingsCpp.dnd = false
+		applyHeight()
+		grabFocus()
+		fetchContacts(false)
 	}
 	property var recentList: recentStore.recentNumbers.length > 0 ? recentStore.recentNumbers.split("\n") : []
 	function rememberNumber(number) {
@@ -85,6 +394,7 @@ Item {
 	}
 	// short message shown for a few seconds on the status line
 	property string notice: ""
+	property bool noticeIsError: true
 	Timer {
 		id: noticeTimer
 		interval: 5000
@@ -96,13 +406,39 @@ Item {
 			return
 		if (!mainItem.registered) {
 			//: "Ramal não conectado: não dá para ligar agora"
-			mainItem.notice = qsTr("abratel_dial_not_connected")
-			noticeTimer.restart()
+			say(qsTr("abratel_dial_not_connected"), true)
 			return
 		}
 		rememberNumber(number)
 		UtilsCpp.createCall(number)
 		numberBox.editText = ""
+	}
+	// History: conversation time ("2:14", "1:02:05") or, when nobody talked, what happened
+	function formatDuration(seconds) {
+		var t = Math.max(0, Math.floor(seconds || 0))
+		var h = Math.floor(t / 3600)
+		var m = Math.floor((t % 3600) / 60)
+		var sec = t % 60
+		var two = function (n) { return (n < 10 ? "0" : "") + n }
+		return h > 0 ? h + ":" + two(m) + ":" + two(sec) : m + ":" + two(sec)
+	}
+	function historyOutcome(entry) {
+		if (!entry || !entry.core)
+			return ""
+		var st = entry.core.status
+		if (st === LinphoneEnums.CallStatus.Success)
+			return formatDuration(entry.core.duration)
+		if (st === LinphoneEnums.CallStatus.AcceptedElsewhere || st === LinphoneEnums.CallStatus.DeclinedElsewhere)
+			//: "Outro aparelho"
+			return qsTr("abratel_history_elsewhere")
+		if (!entry.core.isOutgoing)
+			//: "Perdida" / "Recusada"
+			return st === LinphoneEnums.CallStatus.Declined ? qsTr("abratel_history_declined") : qsTr("abratel_history_missed")
+		if (st === LinphoneEnums.CallStatus.Aborted || st === LinphoneEnums.CallStatus.EarlyAborted)
+			//: "Cancelada"
+			return qsTr("abratel_history_cancelled")
+		//: "Não atendida"
+		return qsTr("abratel_history_not_answered")
 	}
 	function callStateText(call) {
 		if (!call || !call.core)
@@ -215,6 +551,8 @@ Item {
 			Text {
 				visible: btn.iconSource.length === 0 || btn.showLabel
 				anchors.verticalCenter: parent.verticalCenter
+				width: Math.min(implicitWidth, Math.max(10, btn.width - 12 - (btn.iconSource.length > 0 ? 21 : 0)))
+				elide: Text.ElideRight
 				text: btn.label
 				color: btn.checked ? DefaultStyle.grey_0 : btn.labelColor
 				font.pixelSize: 12
@@ -228,6 +566,54 @@ Item {
 			hoverEnabled: true
 			cursorShape: Qt.PointingHandCursor
 			onClicked: btn.clicked()
+		}
+	}
+
+	component Tick: Rectangle {
+		id: tick
+		property bool checked: false
+		property string name: ""
+		signal toggled
+		implicitWidth: 18
+		implicitHeight: 18
+		radius: 4
+		color: checked ? DefaultStyle.main1_500_main : DefaultStyle.grey_0
+		border.width: 1
+		border.color: checked ? DefaultStyle.main1_500_main : DefaultStyle.main2_400
+		Accessible.role: Accessible.CheckBox
+		Accessible.name: name
+		Accessible.checkable: true
+		Accessible.checked: checked
+		Accessible.onPressAction: tick.toggled()
+		Text {
+			anchors.centerIn: parent
+			visible: tick.checked
+			text: "✓"
+			color: DefaultStyle.grey_0
+			font.pixelSize: 12
+			font.weight: 700
+		}
+		MouseArea {
+			anchors.fill: parent
+			cursorShape: Qt.PointingHandCursor
+			onClicked: tick.toggled()
+		}
+	}
+
+	component SmallField: Control.TextField {
+		id: smallField
+		implicitHeight: 26
+		font.pixelSize: 12
+		color: DefaultStyle.main2_700
+		leftPadding: 6
+		rightPadding: 4
+		selectByMouse: true
+		placeholderTextColor: DefaultStyle.main2_400
+		background: Rectangle {
+			radius: 5
+			color: smallField.enabled ? DefaultStyle.grey_0 : DefaultStyle.grey_100
+			border.width: 1
+			border.color: smallField.activeFocus ? DefaultStyle.main1_500_main : DefaultStyle.main2_200
 		}
 	}
 
@@ -440,11 +826,13 @@ Item {
 			Control.ComboBox {
 				id: numberBox
 				Layout.fillWidth: true
-				Layout.preferredHeight: 32
+				Layout.preferredHeight: 36
 				editable: true
 				model: mainItem.recentList
 				currentIndex: -1
-				font.pixelSize: 15
+				// big digits that shrink to fit a long number
+				font.pixelSize: editText.length <= 11 ? 20 : Math.max(12, 20 - (editText.length - 11))
+				font.weight: 500
 				//: "Número"
 				Accessible.name: qsTr("abratel_number_accessible_name")
 				onAccepted: mainItem.dial(editText)
@@ -454,8 +842,9 @@ Item {
 					text: numberBox.editText
 					font: numberBox.font
 					color: mainItem.cText
-					leftPadding: 8
-					rightPadding: 4
+					leftPadding: 22
+					rightPadding: 22
+					horizontalAlignment: TextInput.AlignHCenter
 					verticalAlignment: TextInput.AlignVCenter
 					selectByMouse: true
 					//: "Digite o número"
@@ -465,21 +854,52 @@ Item {
 					onTextEdited: numberBox.editText = text
 					onAccepted: mainItem.dial(text)
 				}
+				// discreet chevron for the recent numbers (only when there are any)
+				indicator: Item {
+					x: numberBox.width - width
+					width: 22
+					height: numberBox.height
+					visible: mainItem.recentList.length > 0
+					EffectImage {
+						anchors.centerIn: parent
+						width: 10
+						height: 10
+						imageSource: AppIcons.downArrow
+						colorizationColor: DefaultStyle.main2_400
+						fillMode: Image.PreserveAspectFit
+					}
+				}
 				background: Rectangle {
-					radius: 6
-					color: DefaultStyle.grey_0
-					border.width: 1
-					border.color: numberBox.activeFocus || numberField.activeFocus ? mainItem.cBrand : mainItem.cLine
+					radius: 8
+					color: DefaultStyle.grey_100
+					Rectangle {
+						anchors.bottom: parent.bottom
+						anchors.horizontalCenter: parent.horizontalCenter
+						width: parent.width - 16
+						height: 2
+						radius: 1
+						color: mainItem.cBrand
+						visible: numberBox.activeFocus || numberField.activeFocus
+					}
 				}
 			}
 			FlatButton {
 				id: menuButton
-				Layout.preferredWidth: 32
-				Layout.preferredHeight: 32
+				Layout.preferredWidth: 26
+				Layout.preferredHeight: 36
+				baseColor: "transparent"
+				labelColor: mainItem.cMuted
 				//: "Menu"
 				label: qsTr("abratel_menu_accessible_name")
 				showLabel: false
-				iconSource: AppIcons.verticalDots
+				iconSource: AppIcons.settings
+				Control.ToolTip.visible: menuHover.hovered
+				Control.ToolTip.delay: 600
+				//: "Configurações"
+				Control.ToolTip.text: qsTr("abratel_menu_settings")
+				HoverHandler {
+					id: menuHover
+				}
 				onClicked: mainMenu.popup(menuButton, 0, menuButton.height)
 				Control.Menu {
 					id: mainMenu
@@ -487,6 +907,16 @@ Item {
 						//: "Configurações"
 						text: qsTr("abratel_menu_settings")
 						onTriggered: auxWindow.open("settings")
+					}
+					Control.MenuItem {
+						//: "Atalhos"
+						text: qsTr("abratel_menu_shortcuts")
+						onTriggered: shortcutsPanel.open()
+					}
+					Control.MenuItem {
+						//: "Contas"
+						text: qsTr("abratel_menu_accounts")
+						onTriggered: accountsPanel.open()
 					}
 					Control.MenuItem {
 						//: "Ajuda"
@@ -506,7 +936,11 @@ Item {
 		RowLayout {
 			id: tabs
 			property int currentIndex: 0
-			onCurrentIndexChanged: if (currentIndex === 2 && mainItem.account && mainItem.account.core) mainItem.account.core.lResetMissedCalls()
+			onCurrentIndexChanged: {
+				if (currentIndex === 2 && mainItem.account && mainItem.account.core)
+					mainItem.account.core.lResetMissedCalls()
+				mainItem.grabFocus()
+			}
 			Layout.fillWidth: true
 			Layout.fillHeight: false
 			Layout.preferredHeight: 30
@@ -581,13 +1015,13 @@ Item {
 				// ---------- Discar ----------
 				Item {
 					ColumnLayout {
+						id: dialColumn
 						anchors.fill: parent
 						anchors.margins: mainItem.pad
 						spacing: 6
 
 						GridLayout {
-							Layout.alignment: Qt.AlignHCenter
-							Layout.fillWidth: false
+							Layout.fillWidth: true
 							Layout.fillHeight: false
 							columns: 3
 							columnSpacing: 6
@@ -601,6 +1035,8 @@ Item {
 								]
 								PadKey {
 									required property var modelData
+									Layout.fillWidth: true
+									Layout.preferredWidth: 1
 									label: modelData.k
 									letters: modelData.l
 									onClicked: numberBox.editText = numberBox.editText + modelData.k
@@ -608,11 +1044,15 @@ Item {
 								}
 							}
 							Item {
+								Layout.fillWidth: true
+								Layout.preferredWidth: 1
 								implicitWidth: 60
 								implicitHeight: 40
 							}
 							Rectangle {
 								id: callKey
+								Layout.fillWidth: true
+								Layout.preferredWidth: 1
 								implicitWidth: 60
 								implicitHeight: 40
 								radius: 6
@@ -644,6 +1084,8 @@ Item {
 								}
 							}
 							Rectangle {
+								Layout.fillWidth: true
+								Layout.preferredWidth: 1
 								implicitWidth: 60
 								implicitHeight: 40
 								radius: 6
@@ -714,27 +1156,29 @@ Item {
 							}
 						}
 
-						Item {
-							Layout.fillHeight: true
-						}
-
-						RowLayout {
+						// Shortcuts (2 columns, like MicroSIP) and "Atender sozinho"
+						GridLayout {
 							Layout.fillWidth: true
 							Layout.fillHeight: false
-							spacing: 6
-							FlatButton {
-								Layout.fillWidth: true
-								Layout.preferredWidth: 1
-								Layout.preferredHeight: 26
-								//: "Não perturbe"
-								label: qsTr("abratel_toggle_dnd")
-								checked: SettingsCpp.dnd
-								onClicked: SettingsCpp.dnd = !SettingsCpp.dnd
+							columns: 2
+							columnSpacing: 6
+							rowSpacing: 6
+							Repeater {
+								model: mainItem.activeShortcuts
+								FlatButton {
+									required property var modelData
+									Layout.fillWidth: true
+									Layout.preferredWidth: 1
+									Layout.preferredHeight: 26
+									label: modelData.nome
+									onClicked: mainItem.runShortcut(modelData)
+								}
 							}
 							FlatButton {
 								Layout.fillWidth: true
 								Layout.preferredWidth: 1
 								Layout.preferredHeight: 26
+								Layout.columnSpan: mainItem.activeShortcuts.length % 2 === 0 ? 2 : 1
 								//: "Atender sozinho"
 								label: qsTr("abratel_toggle_auto_answer")
 								checked: SettingsCpp.autoAnswerEnabled
@@ -744,19 +1188,45 @@ Item {
 								}
 							}
 						}
+
+						Item {
+							Layout.fillHeight: true
+						}
 					}
 				}
 
 				// ---------- Contatos ----------
 				Item {
 					id: contactsTab
-					property string filter: tabs.currentIndex === 1 ? numberBox.editText.trim() : ""
-					MagicSearchProxy {
-						id: contactsSearch
-						searchText: contactsTab.filter.length > 0 ? contactsTab.filter : "*"
-						aggregationFlag: LinphoneEnums.MagicSearchAggregation.Friend
-						sourceFlags: LinphoneEnums.MagicSearchSource.All
-						onInitialized: forceUpdate()
+					Control.Menu {
+						id: contactMenu
+						property var target: null
+						Control.MenuItem {
+							//: "Criar atalho"
+							text: qsTr("abratel_contact_make_shortcut")
+							onTriggered: mainItem.addShortcut(contactMenu.target.nome, contactMenu.target.ramal)
+						}
+						Control.MenuItem {
+							visible: contactMenu.target && contactMenu.target.telefone.length > 0
+							height: visible ? implicitHeight : 0
+							//: "Ligar para o telefone"
+							text: qsTr("abratel_contact_call_phone")
+							onTriggered: mainItem.dial(contactMenu.target.telefone.replace(/[^0-9+*#]/g, ""))
+						}
+						Control.MenuItem {
+							visible: contactMenu.target && !contactMenu.target.proprio
+							height: visible ? implicitHeight : 0
+							//: "Ocultar" / "Mostrar de novo"
+							text: contactMenu.target && contactMenu.target.oculto ? qsTr("abratel_contact_unhide") : qsTr("abratel_contact_hide")
+							onTriggered: mainItem.setContactHidden(contactMenu.target.ramal, !contactMenu.target.oculto)
+						}
+						Control.MenuItem {
+							visible: contactMenu.target && contactMenu.target.proprio
+							height: visible ? implicitHeight : 0
+							//: "Excluir"
+							text: qsTr("abratel_contact_delete")
+							onTriggered: mainItem.removeOwnContact(contactMenu.target.ramal)
+						}
 					}
 					ColumnLayout {
 						anchors.fill: parent
@@ -768,47 +1238,45 @@ Item {
 							clip: true
 							boundsBehavior: Flickable.StopAtBounds
 							Control.ScrollBar.vertical: Control.ScrollBar {}
-							model: MagicSearchProxy {
-								parentProxy: contactsSearch
-								filterType: MagicSearchProxy.FilteringTypes.App
-								initialDisplayItems: 60
-								displayItemsStep: 60
-							}
+							model: mainItem.contactList
 							delegate: Rectangle {
 								id: contactRow
-								property var entry: modelData
-								property string number: entry && entry.core ? UtilsCpp.getUsername(entry.core.defaultAddress) : ""
+								required property var modelData
+								property var extras: [modelData.telefone, modelData.whatsapp, modelData.email].filter(function (x) { return x.length > 0 })
 								width: contactsView.width
 								height: 38
 								color: contactArea.containsMouse ? mainItem.cKey : "transparent"
+								opacity: modelData.oculto ? 0.5 : 1
 								MouseArea {
 									id: contactArea
 									anchors.fill: parent
 									hoverEnabled: true
-									onDoubleClicked: mainItem.dial(contactRow.number)
+									onDoubleClicked: mainItem.dial(contactRow.modelData.ramal)
 								}
 								RowLayout {
 									anchors.fill: parent
 									anchors.leftMargin: mainItem.pad
 									anchors.rightMargin: mainItem.pad
-									spacing: 6
+									spacing: 4
 									ColumnLayout {
 										Layout.fillWidth: true
 										spacing: 0
 										Text {
 											Layout.fillWidth: true
-											text: contactRow.entry && contactRow.entry.core ? contactRow.entry.core.fullName : ""
+											text: contactRow.modelData.nome
 											color: mainItem.cText
 											font.pixelSize: 13
 											font.weight: 500
 											maximumLineCount: 1
+											elide: Text.ElideRight
 										}
 										Text {
 											Layout.fillWidth: true
-											text: mainItem.ext(contactRow.number)
+											text: contactRow.modelData.ramal + (contactRow.extras.length > 0 ? "  ·  " + contactRow.extras.join("  ·  ") : "")
 											color: mainItem.cMuted
 											font.pixelSize: 11
 											maximumLineCount: 1
+											elide: Text.ElideRight
 										}
 									}
 									FlatButton {
@@ -820,21 +1288,21 @@ Item {
 										iconSource: AppIcons.phone
 										labelColor: mainItem.cGreen
 										baseColor: "transparent"
-										onClicked: mainItem.dial(contactRow.number)
+										onClicked: mainItem.dial(contactRow.modelData.ramal)
 									}
 									FlatButton {
-										Layout.preferredWidth: 28
+										id: contactMore
+										Layout.preferredWidth: 24
 										Layout.preferredHeight: 26
-										visible: contactRow.entry && contactRow.entry.core && contactRow.entry.core.isStored && !contactRow.entry.core.readOnly
-										//: "Excluir"
-										label: qsTr("abratel_contact_delete")
+										//: "Mais opções"
+										label: qsTr("abratel_contact_more")
 										showLabel: false
-										iconSource: AppIcons.trashCan
+										iconSource: AppIcons.verticalDots
 										labelColor: mainItem.cMuted
 										baseColor: "transparent"
 										onClicked: {
-											contactRow.entry.core.remove()
-											contactsSearch.forceUpdate()
+											contactMenu.target = contactRow.modelData
+											contactMenu.popup(contactMore, 0, contactMore.height)
 										}
 									}
 								}
@@ -853,63 +1321,74 @@ Item {
 							Layout.preferredHeight: 1
 							color: mainItem.cLine
 						}
-						// Add-contact form (name + number), collapsed to one button
+						// Add-contact form, collapsed to one row of buttons
 						ColumnLayout {
 							id: contactForm
 							property bool expanded: false
 							function show(name, number) {
 								nameField.text = name || ""
-								newNumberField.text = number || ""
+								newNumberField.text = mainItem.ext(number || "")
+								phoneField.text = ""
+								whatsappField.text = ""
+								emailField.text = ""
 								expanded = true
 								nameField.forceActiveFocus()
 							}
 							function saveContact() {
-								var name = nameField.text.trim()
-								var number = newNumberField.text.trim()
-								if (name.length === 0 || number.length === 0)
+								var contact = mainItem.cleanContact({ nome: nameField.text, ramal: newNumberField.text, telefone: phoneField.text,
+																	  whatsapp: whatsappField.text, email: emailField.text })
+								if (!contact) {
+									//: "Preencha o nome e o ramal"
+									mainItem.say(qsTr("abratel_contact_missing_fields"), true)
 									return
-								var friendGui = Qt.createQmlObject('import Linphone; FriendGui {}', mainItem)
-								friendGui.core.givenName = name
-								friendGui.core.appendAddress(number)
-								friendGui.core.save()
+								}
+								mainItem.saveOwnContact(contact)
 								expanded = false
-								refreshTimer.restart()
+								mainItem.grabFocus()
 							}
 							Layout.fillWidth: true
 							Layout.fillHeight: false
 							Layout.margins: mainItem.pad
-							spacing: 6
-							Timer {
-								id: refreshTimer
-								interval: 600
-								onTriggered: contactsSearch.forceUpdate()
-							}
-							Control.TextField {
+							spacing: 4
+							SmallField {
 								id: nameField
+								objectName: "contactNameField"
 								visible: contactForm.expanded
 								Layout.fillWidth: true
-								Layout.preferredHeight: 28
-								font.pixelSize: 13
-								color: mainItem.cText
-								leftPadding: 8
 								//: "Nome"
 								placeholderText: qsTr("abratel_contact_name")
-								placeholderTextColor: DefaultStyle.main2_400
-								background: Rectangle { radius: 6; border.width: 1; border.color: nameField.activeFocus ? mainItem.cBrand : mainItem.cLine }
 								onAccepted: newNumberField.forceActiveFocus()
 							}
-							Control.TextField {
+							SmallField {
 								id: newNumberField
 								visible: contactForm.expanded
 								Layout.fillWidth: true
-								Layout.preferredHeight: 28
-								font.pixelSize: 13
-								color: mainItem.cText
-								leftPadding: 8
-								//: "Número"
+								//: "Ramal"
 								placeholderText: qsTr("abratel_contact_number")
-								placeholderTextColor: DefaultStyle.main2_400
-								background: Rectangle { radius: 6; border.width: 1; border.color: newNumberField.activeFocus ? mainItem.cBrand : mainItem.cLine }
+								onAccepted: contactForm.saveContact()
+							}
+							SmallField {
+								id: phoneField
+								visible: contactForm.expanded
+								Layout.fillWidth: true
+								//: "Telefone (opcional)"
+								placeholderText: qsTr("abratel_contact_phone")
+								onAccepted: contactForm.saveContact()
+							}
+							SmallField {
+								id: whatsappField
+								visible: contactForm.expanded
+								Layout.fillWidth: true
+								//: "WhatsApp (opcional)"
+								placeholderText: qsTr("abratel_contact_whatsapp")
+								onAccepted: contactForm.saveContact()
+							}
+							SmallField {
+								id: emailField
+								visible: contactForm.expanded
+								Layout.fillWidth: true
+								//: "E-mail (opcional)"
+								placeholderText: qsTr("abratel_contact_email")
 								onAccepted: contactForm.saveContact()
 							}
 							RowLayout {
@@ -917,21 +1396,45 @@ Item {
 								Layout.fillHeight: false
 								spacing: 6
 								FlatButton {
+									objectName: "contactNewButton"
 									Layout.fillWidth: true
-									Layout.preferredWidth: 1
+									Layout.preferredWidth: 2
 									Layout.preferredHeight: 28
 									//: "Novo contato" / "Salvar"
 									label: contactForm.expanded ? qsTr("abratel_contact_save") : qsTr("abratel_contact_new")
-									onClicked: contactForm.expanded ? contactForm.saveContact() : contactForm.show("", numberBox.editText.trim())
+									onClicked: contactForm.expanded ? contactForm.saveContact() : contactForm.show("", "")
 								}
 								FlatButton {
 									visible: contactForm.expanded
 									Layout.fillWidth: true
-									Layout.preferredWidth: 1
+									Layout.preferredWidth: 2
 									Layout.preferredHeight: 28
 									//: "Cancelar"
 									label: qsTr("abratel_cancel")
-									onClicked: contactForm.expanded = false
+									onClicked: {
+										contactForm.expanded = false
+										mainItem.grabFocus()
+									}
+								}
+								FlatButton {
+									visible: !contactForm.expanded
+									Layout.fillWidth: true
+									Layout.preferredWidth: 2
+									Layout.preferredHeight: 28
+									enabled: !mainItem.contactsLoading
+									//: "Atualizar"
+									label: qsTr("abratel_contacts_refresh")
+									onClicked: mainItem.fetchContacts(true)
+								}
+								FlatButton {
+									visible: !contactForm.expanded && mainItem.hiddenCount > 0
+									Layout.fillWidth: true
+									Layout.preferredWidth: 2
+									Layout.preferredHeight: 28
+									//: "Ocultos (%1)"
+									label: qsTr("abratel_contacts_hidden").arg(mainItem.hiddenCount)
+									checked: mainItem.showHidden
+									onClicked: mainItem.showHidden = !mainItem.showHidden
 								}
 							}
 						}
@@ -989,12 +1492,14 @@ Item {
 									spacing: 0
 									Text {
 										Layout.fillWidth: true
-										text: mainItem.ext(historyRow.entry.core.displayName.length > 0 && historyRow.entry.core.displayName.indexOf("@") < 0
+										text: mainItem.contactName(historyRow.number).length > 0 ? mainItem.contactName(historyRow.number)
+											  : mainItem.ext(historyRow.entry.core.displayName.length > 0 && historyRow.entry.core.displayName.indexOf("@") < 0
 											  ? historyRow.entry.core.displayName : historyRow.number)
 										color: historyRow.missed ? mainItem.cRed : mainItem.cText
 										font.pixelSize: 13
 										font.weight: 500
 										maximumLineCount: 1
+										elide: Text.ElideRight
 									}
 									Text {
 										Layout.fillWidth: true
@@ -1002,7 +1507,18 @@ Item {
 										color: mainItem.cMuted
 										font.pixelSize: 11
 										maximumLineCount: 1
+										elide: Text.ElideRight
 									}
+								}
+								// conversation time, or the status when the call was not answered
+								Text {
+									Layout.fillWidth: false
+									objectName: "historyOutcome"
+									text: mainItem.historyOutcome(historyRow.entry)
+									color: historyRow.missed ? mainItem.cRed : mainItem.cMuted
+									font.pixelSize: 11
+									font.weight: 500
+									maximumLineCount: 1
 								}
 								FlatButton {
 									Layout.preferredWidth: 28
@@ -1029,10 +1545,450 @@ Item {
 				}
 			}
 
+			// ---------- Contas: the Abratel account (no details) and the SIP accounts added by hand ----------
+			Rectangle {
+				id: accountsPanel
+				anchors.fill: parent
+				visible: false
+				color: DefaultStyle.grey_0
+				property bool adding: false
+				property bool waiting: false
+				property int transport: LinphoneEnums.TransportType.Udp
+				onVisibleChanged: mainItem.grabFocus()
+				function open() {
+					adding = false
+					waiting = false
+					visible = true
+				}
+				function startAdding() {
+					accName.text = ""
+					accUser.text = ""
+					accPassword.text = ""
+					accServer.text = ""
+					accPort.text = ""
+					transport = LinphoneEnums.TransportType.Udp
+					accError.text = ""
+					adding = true
+					accName.forceActiveFocus()
+				}
+				function saveAccount() {
+					var usuario = accUser.text.trim()
+					var servidor = accServer.text.trim()
+					var porta = accPort.text.trim()
+					if (usuario.length === 0 || accPassword.text.length === 0 || servidor.length === 0) {
+						//: "Preencha usuário, senha e servidor"
+						accError.text = qsTr("abratel_account_missing")
+						return
+					}
+					var tname = transport === LinphoneEnums.TransportType.Tcp ? "tcp" : transport === LinphoneEnums.TransportType.Tls ? "tls" : "udp"
+					// written first, so the new account is known as "added by hand" as soon as it shows up
+					var list = mainItem.manualAccounts.filter(function (m) { return !(m.usuario === usuario && m.servidor === servidor) })
+					list.push({ nome: accName.text.trim(), usuario: usuario, servidor: servidor, porta: porta, transporte: tname.toUpperCase() })
+					recentStore.manualAccounts = JSON.stringify(list)
+					accError.text = ""
+					waiting = true
+					// same path as the upstream "third party SIP account" login page
+					LoginPageCpp.login(usuario, accPassword.text, accName.text.trim(), servidor, transport,
+									   porta.length > 0 ? "sip:" + servidor + ":" + porta + ";transport=" + tname : "", "", "")
+				}
+				Connections {
+					target: LoginPageCpp
+					enabled: accountsPanel.waiting
+					function onErrorMessageChanged(error) {
+						if (error.length > 0) {
+							accError.text = error
+							accountsPanel.waiting = false
+						}
+					}
+					function onRegistrationStateChanged() {
+						if (LoginPageCpp.registrationState === LinphoneEnums.RegistrationState.Ok) {
+							accountsPanel.waiting = false
+							accountsPanel.adding = false
+							accPassword.text = ""
+						}
+					}
+				}
+				ColumnLayout {
+					anchors.fill: parent
+					anchors.margins: mainItem.pad
+					spacing: 6
+					Text {
+						Layout.fillWidth: true
+						//: "Contas" / "Adicionar conta"
+						text: accountsPanel.adding ? qsTr("abratel_account_add") : qsTr("abratel_menu_accounts")
+						color: mainItem.cText
+						font.pixelSize: 14
+						font.weight: 700
+					}
+					ListView {
+						id: accountsList
+						visible: !accountsPanel.adding
+						Layout.fillWidth: true
+						Layout.fillHeight: true
+						clip: true
+						spacing: 4
+						boundsBehavior: Flickable.StopAtBounds
+						model: accountProxy
+						delegate: Rectangle {
+							id: accountRow
+							property var acc: modelData
+							property var info: mainItem.manualInfo(acc)
+							width: accountsList.width
+							height: 46
+							radius: 6
+							color: mainItem.cKey
+							RowLayout {
+								anchors.fill: parent
+								anchors.leftMargin: 8
+								anchors.rightMargin: 6
+								spacing: 6
+								Rectangle {
+									Layout.preferredWidth: 8
+									Layout.preferredHeight: 8
+									radius: 4
+									color: mainItem.accountStateColor(accountRow.acc)
+								}
+								ColumnLayout {
+									Layout.fillWidth: true
+									spacing: 0
+									Text {
+										Layout.fillWidth: true
+										text: mainItem.accountLabel(accountRow.acc)
+										color: mainItem.cText
+										font.pixelSize: 13
+										font.weight: 500
+										maximumLineCount: 1
+										elide: Text.ElideRight
+									}
+									Text {
+										Layout.fillWidth: true
+										// only the accounts added by hand show their details
+										text: (accountRow.info ? accountRow.info.usuario + "@" + accountRow.info.servidor
+															 + (accountRow.info.porta.length > 0 ? ":" + accountRow.info.porta : "") + "  ·  " + accountRow.info.transporte + "  ·  " : "")
+											  + mainItem.accountStateText(accountRow.acc)
+										color: mainItem.cMuted
+										font.pixelSize: 11
+										maximumLineCount: 1
+										elide: Text.ElideRight
+									}
+								}
+								FlatButton {
+									Layout.preferredWidth: 58
+									Layout.preferredHeight: 26
+									baseColor: DefaultStyle.grey_0
+									//: "Padrão" (conta usada para ligar)
+									label: qsTr("abratel_account_default")
+									checked: accountRow.acc && accountRow.acc.core && accountRow.acc.core.isDefaultAccount
+									onClicked: accountRow.acc.core.lSetDefaultAccount()
+								}
+								FlatButton {
+									visible: accountRow.info !== null
+									Layout.preferredWidth: 24
+									Layout.preferredHeight: 26
+									//: "Remover"
+									label: qsTr("abratel_account_remove")
+									showLabel: false
+									iconSource: AppIcons.trashCan
+									labelColor: mainItem.cMuted
+									baseColor: "transparent"
+									onClicked: {
+										var info = accountRow.info
+										accountRow.acc.core.removeAccount()
+										mainItem.forgetManualAccount(info)
+									}
+								}
+							}
+						}
+					}
+					SmallField {
+						id: accName
+						visible: accountsPanel.adding
+						Layout.fillWidth: true
+						//: "Nome da conta"
+						placeholderText: qsTr("abratel_account_name")
+					}
+					SmallField {
+						id: accUser
+						visible: accountsPanel.adding
+						Layout.fillWidth: true
+						//: "Usuário"
+						placeholderText: qsTr("abratel_account_user")
+					}
+					SmallField {
+						id: accPassword
+						visible: accountsPanel.adding
+						Layout.fillWidth: true
+						echoMode: TextInput.Password
+						//: "Senha"
+						placeholderText: qsTr("abratel_account_password")
+					}
+					SmallField {
+						id: accServer
+						visible: accountsPanel.adding
+						Layout.fillWidth: true
+						//: "Servidor (domínio)"
+						placeholderText: qsTr("abratel_account_server")
+					}
+					RowLayout {
+						visible: accountsPanel.adding
+						Layout.fillWidth: true
+						spacing: 4
+						SmallField {
+							id: accPort
+							Layout.fillWidth: true
+							validator: IntValidator { bottom: 1; top: 65535 }
+							//: "Porta (opcional)"
+							placeholderText: qsTr("abratel_account_port")
+						}
+						Repeater {
+							model: [
+								{ t: "UDP", v: LinphoneEnums.TransportType.Udp },
+								{ t: "TCP", v: LinphoneEnums.TransportType.Tcp },
+								{ t: "TLS", v: LinphoneEnums.TransportType.Tls }
+							]
+							FlatButton {
+								required property var modelData
+								Layout.preferredWidth: 44
+								Layout.preferredHeight: 26
+								label: modelData.t
+								checked: accountsPanel.transport === modelData.v
+								onClicked: accountsPanel.transport = modelData.v
+							}
+						}
+					}
+					Text {
+						id: accError
+						visible: accountsPanel.adding && (text.length > 0 || accountsPanel.waiting)
+						Layout.fillWidth: true
+						color: accountsPanel.waiting && text.length === 0 ? mainItem.cMuted : mainItem.cRed
+						font.pixelSize: 11
+						wrapMode: Text.WordWrap
+						Text {
+							visible: accountsPanel.waiting && parent.text.length === 0
+							//: "Conectando a conta..."
+							text: qsTr("abratel_account_connecting")
+							color: mainItem.cMuted
+							font.pixelSize: 11
+						}
+					}
+					Item {
+						visible: accountsPanel.adding
+						Layout.fillHeight: true
+					}
+					RowLayout {
+						Layout.fillWidth: true
+						Layout.fillHeight: false
+						spacing: 6
+						FlatButton {
+							Layout.fillWidth: true
+							Layout.preferredWidth: 1
+							Layout.preferredHeight: 28
+							enabled: !accountsPanel.waiting
+							baseColor: accountsPanel.adding ? mainItem.cBrand : DefaultStyle.grey_100
+							labelColor: accountsPanel.adding ? DefaultStyle.grey_0 : DefaultStyle.main2_700
+							//: "Salvar" / "Adicionar conta"
+							label: accountsPanel.adding ? qsTr("abratel_contact_save") : qsTr("abratel_account_add")
+							onClicked: accountsPanel.adding ? accountsPanel.saveAccount() : accountsPanel.startAdding()
+						}
+						FlatButton {
+							Layout.fillWidth: true
+							Layout.preferredWidth: 1
+							Layout.preferredHeight: 28
+							//: "Cancelar" / "Fechar"
+							label: accountsPanel.adding ? qsTr("abratel_cancel") : qsTr("abratel_close")
+							onClicked: {
+								if (accountsPanel.adding) {
+									accountsPanel.adding = false
+									accountsPanel.waiting = false
+								} else {
+									accountsPanel.visible = false
+								}
+							}
+						}
+					}
+				}
+			}
+
+			// ---------- Atalhos: quick registration (Nome / Número / Tipo / on-off), like the MicroSIP dialog ----------
+			Rectangle {
+				id: shortcutsPanel
+				anchors.fill: parent
+				visible: false
+				color: DefaultStyle.grey_0
+				onVisibleChanged: mainItem.grabFocus()
+				function open() {
+					shortcutEdit.clear()
+					var all = mainItem.allShortcuts
+					for (var i = 0; i < all.length; ++i)
+						shortcutEdit.append({ fixo: all[i].fixo, nome: all[i].nome, numero: all[i].numero, tipo: all[i].tipo, ativo: all[i].ativo })
+					visible = true
+				}
+				function addRow() {
+					var at = shortcutEdit.count
+					for (var i = 0; i < shortcutEdit.count; ++i) {
+						if (shortcutEdit.get(i).fixo.length > 0) {
+							at = i
+							break
+						}
+					}
+					shortcutEdit.insert(at, { fixo: "", nome: "", numero: "", tipo: "ligar", ativo: true })
+					shortcutsList.positionViewAtIndex(at, ListView.Contain)
+				}
+				function save() {
+					var user = []
+					var off = []
+					for (var i = 0; i < shortcutEdit.count; ++i) {
+						var r = shortcutEdit.get(i)
+						if (r.fixo.length > 0) {
+							if (!r.ativo)
+								off.push(r.fixo)
+							continue
+						}
+						var nome = r.nome.trim()
+						var numero = r.numero.trim()
+						if (numero.length === 0)
+							continue
+						user.push({ nome: nome.length > 0 ? nome : numero, numero: numero, tipo: r.tipo, ativo: r.ativo })
+					}
+					recentStore.shortcuts = JSON.stringify(user)
+					recentStore.builtinOff = off.join(",")
+					visible = false
+				}
+				ListModel {
+					id: shortcutEdit
+				}
+				ColumnLayout {
+					anchors.fill: parent
+					anchors.margins: mainItem.pad
+					spacing: 6
+					Text {
+						Layout.fillWidth: true
+						//: "Atalhos"
+						text: qsTr("abratel_menu_shortcuts")
+						color: mainItem.cText
+						font.pixelSize: 14
+						font.weight: 700
+					}
+					Text {
+						Layout.fillWidth: true
+						//: "Nome, número e tipo: Ligar (disca) ou DTMF (envia os tons na chamada). Desmarque para esconder."
+						text: qsTr("abratel_shortcuts_hint")
+						color: mainItem.cMuted
+						font.pixelSize: 10
+						wrapMode: Text.WordWrap
+					}
+					ListView {
+						id: shortcutsList
+						Layout.fillWidth: true
+						Layout.fillHeight: true
+						clip: true
+						spacing: 4
+						boundsBehavior: Flickable.StopAtBounds
+						Control.ScrollBar.vertical: Control.ScrollBar {}
+						model: shortcutEdit
+						delegate: RowLayout {
+							id: shortcutRow
+							required property int index
+							required property string fixo
+							required property string nome
+							required property string numero
+							required property string tipo
+							required property bool ativo
+							width: shortcutsList.width
+							spacing: 4
+							Tick {
+								checked: shortcutRow.ativo
+								//: "Ativo"
+								name: qsTr("abratel_shortcut_enabled") + " " + shortcutRow.nome
+								onToggled: shortcutEdit.setProperty(shortcutRow.index, "ativo", !shortcutRow.ativo)
+							}
+							SmallField {
+								Layout.fillWidth: true
+								enabled: shortcutRow.fixo.length === 0
+								text: shortcutRow.nome
+								//: "Nome"
+								placeholderText: qsTr("abratel_contact_name")
+								onTextEdited: shortcutEdit.setProperty(shortcutRow.index, "nome", text)
+							}
+							SmallField {
+								Layout.preferredWidth: 62
+								enabled: shortcutRow.fixo.length === 0
+								text: shortcutRow.numero
+								//: "Número"
+								placeholderText: qsTr("abratel_shortcut_number")
+								onTextEdited: shortcutEdit.setProperty(shortcutRow.index, "numero", text)
+							}
+							FlatButton {
+								Layout.preferredWidth: 74
+								Layout.preferredHeight: 26
+								enabled: shortcutRow.fixo.length === 0
+								//: "Ligar" / "Tons DTMF"
+								label: shortcutRow.tipo === "dtmf" ? qsTr("abratel_shortcut_type_dtmf") : qsTr("abratel_shortcut_type_call")
+								onClicked: shortcutEdit.setProperty(shortcutRow.index, "tipo", shortcutRow.tipo === "dtmf" ? "ligar" : "dtmf")
+							}
+							FlatButton {
+								Layout.preferredWidth: 24
+								Layout.preferredHeight: 26
+								enabled: shortcutRow.fixo.length === 0
+								opacity: shortcutRow.fixo.length === 0 ? 1 : 0
+								//: "Excluir"
+								label: qsTr("abratel_contact_delete")
+								showLabel: false
+								iconSource: AppIcons.trashCan
+								labelColor: mainItem.cMuted
+								baseColor: "transparent"
+								onClicked: shortcutEdit.remove(shortcutRow.index)
+							}
+						}
+					}
+					FlatButton {
+						Layout.fillWidth: true
+						Layout.preferredHeight: 28
+						//: "Adicionar atalho"
+						label: qsTr("abratel_shortcut_add")
+						onClicked: shortcutsPanel.addRow()
+					}
+					RowLayout {
+						Layout.fillWidth: true
+						Layout.fillHeight: false
+						spacing: 6
+						FlatButton {
+							Layout.fillWidth: true
+							Layout.preferredWidth: 1
+							Layout.preferredHeight: 28
+							baseColor: mainItem.cBrand
+							labelColor: DefaultStyle.grey_0
+							//: "Salvar"
+							label: qsTr("abratel_contact_save")
+							onClicked: shortcutsPanel.save()
+						}
+						FlatButton {
+							Layout.fillWidth: true
+							Layout.preferredWidth: 1
+							Layout.preferredHeight: 28
+							//: "Cancelar"
+							label: qsTr("abratel_cancel")
+							onClicked: shortcutsPanel.visible = false
+						}
+					}
+				}
+			}
+
 			// ---------- Calls (incoming / outgoing / running), inside the same window ----------
 			Rectangle {
 				id: callPanel
 				anchors.fill: parent
+				// a call (incoming or not) brings the window back from the tray / from minimized
+				onVisibleChanged: {
+					var w = mainItem.Window.window
+					if (visible && w) {
+						if (w.visibility === Window.Minimized || !w.visible)
+							w.showNormal()
+						w.raise()
+						w.requestActivate()
+					}
+					mainItem.grabFocus()
+				}
 				// (the list's haveCall flag is still false while the first call is being added: count the rows instead)
 				visible: callsView.count > 0
 				color: DefaultStyle.grey_0
@@ -1055,7 +2011,19 @@ Item {
 											   || callState === LinphoneEnums.CallState.Pausing || callState === LinphoneEnums.CallState.Resuming
 											   || callState === LinphoneEnums.CallState.Updating || callState === LinphoneEnums.CallState.UpdatedByRemote
 						property string number: call && call.core ? UtilsCpp.getUsername(call.core.remoteAddress) : ""
-						property string name: call && call.core && call.core.remoteName && call.core.remoteName.indexOf("@") < 0 ? call.core.remoteName : ""
+						property string name: mainItem.contactName(number).length > 0 ? mainItem.contactName(number)
+											  : call && call.core && call.core.remoteName && call.core.remoteName.indexOf("@") < 0 ? call.core.remoteName : ""
+						// "Gravar todas as chamadas" (Settings, on by default): the recording starts by itself when the call is answered
+						property bool autoRecordDone: false
+						function autoRecord() {
+							if (autoRecordDone || callState !== LinphoneEnums.CallState.StreamsRunning || !call || !call.core)
+								return
+							autoRecordDone = true
+							if (SettingsCpp.automaticallyRecordCallsEnabled && !SettingsCpp.disableCallRecordings && !call.core.recording)
+								call.core.lStartRecording()
+						}
+						onCallStateChanged: autoRecord()
+						Component.onCompleted: autoRecord()
 						property bool showPad: false
 						property bool showTransfer: false
 						// Attended transfer done by the PBX with DTMF, same as the Android app:
@@ -1127,7 +2095,8 @@ Item {
 							Text {
 								Layout.alignment: Qt.AlignHCenter
 								horizontalAlignment: Text.AlignHCenter
-								text: mainItem.callStateText(card.call)
+								//: "gravando"
+								text: mainItem.callStateText(card.call) + (card.call && card.call.core && card.call.core.recording ? "  ·  ● " + qsTr("abratel_call_recording") : "")
 								color: card.incoming ? mainItem.cBrand : mainItem.cMuted
 								font.pixelSize: 13
 								font.weight: 500
@@ -1304,6 +2273,26 @@ Item {
 									}
 								}
 							}
+							// shortcuts of the type "Tons DTMF" (they only make sense during a call)
+							GridLayout {
+								visible: card.running && mainItem.dtmfShortcuts.length > 0
+								Layout.fillWidth: true
+								columns: 2
+								columnSpacing: 6
+								rowSpacing: 6
+								Repeater {
+									model: mainItem.dtmfShortcuts
+									FlatButton {
+										required property var modelData
+										Layout.fillWidth: true
+										Layout.preferredWidth: 1
+										Layout.preferredHeight: 26
+										baseColor: DefaultStyle.grey_0
+										label: modelData.nome
+										onClicked: mainItem.sendTones(card.call, modelData.numero)
+									}
+								}
+							}
 							// volume of this call (the SDK only has a volume while a call is running)
 							GainSlider {
 								visible: card.running
@@ -1371,11 +2360,92 @@ Item {
 					objectName: "statusLine"
 					//: "Ramal %1"
 					text: mainItem.notice.length > 0 ? mainItem.notice :
-						  (mainItem.extension.length > 0 ? qsTr("abratel_status_extension").arg(mainItem.extension) + "  ·  " : "") + mainItem.regText
-						  + (SettingsCpp.dnd ? "  ·  " + qsTr("abratel_toggle_dnd") : "")
-					color: mainItem.notice.length > 0 ? mainItem.cRed : mainItem.cText
+						  (mainItem.manualInfo(mainItem.account) ? mainItem.accountLabel(mainItem.account) + "  ·  "
+						   : mainItem.extension.length > 0 ? qsTr("abratel_status_extension").arg(mainItem.extension) + "  ·  " : "") + mainItem.regText
+					color: mainItem.notice.length > 0 && mainItem.noticeIsError ? mainItem.cRed : mainItem.cText
 					font.pixelSize: 11
 					maximumLineCount: 1
+					elide: Text.ElideRight
+				}
+				// more than one account: the status line is the account switcher
+				EffectImage {
+					visible: accountProxy.count > 1
+					Layout.preferredWidth: 10
+					Layout.preferredHeight: 10
+					rotation: 180
+					imageSource: AppIcons.downArrow
+					colorizationColor: mainItem.cMuted
+					fillMode: Image.PreserveAspectFit
+				}
+			}
+			MouseArea {
+				anchors.fill: parent
+				enabled: accountProxy.count > 1
+				cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+				Accessible.role: Accessible.Button
+				//: "Trocar de conta"
+				Accessible.name: qsTr("abratel_account_switch")
+				onClicked: accountSwitcher.opened ? accountSwitcher.close() : accountSwitcher.open()
+			}
+			Control.Popup {
+				id: accountSwitcher
+				x: 4
+				y: -height - 2
+				width: parent.width - 8
+				padding: 4
+				contentItem: Column {
+					spacing: 2
+					Repeater {
+						model: accountProxy
+						Rectangle {
+							id: switchRow
+							property var acc: modelData
+							property bool isDefault: acc && acc.core && acc.core.isDefaultAccount
+							width: accountSwitcher.availableWidth
+							height: 28
+							radius: 5
+							color: switchArea.containsMouse ? mainItem.cKey : "transparent"
+							Rectangle {
+								id: switchDot
+								anchors.left: parent.left
+								anchors.leftMargin: 8
+								anchors.verticalCenter: parent.verticalCenter
+								width: 8
+								height: 8
+								radius: 4
+								color: mainItem.accountStateColor(switchRow.acc)
+							}
+							Text {
+								anchors.left: switchDot.right
+								anchors.leftMargin: 8
+								anchors.right: parent.right
+								anchors.rightMargin: 8
+								anchors.verticalCenter: parent.verticalCenter
+								text: mainItem.accountLabel(switchRow.acc)
+								color: switchRow.isDefault ? mainItem.cBrand : mainItem.cText
+								font.pixelSize: 12
+								font.weight: switchRow.isDefault ? 700 : 400
+								elide: Text.ElideRight
+								maximumLineCount: 1
+							}
+							MouseArea {
+								id: switchArea
+								anchors.fill: parent
+								hoverEnabled: true
+								cursorShape: Qt.PointingHandCursor
+								onClicked: {
+									switchRow.acc.core.lSetDefaultAccount()
+									accountSwitcher.close()
+								}
+							}
+						}
+					}
+				}
+				background: Rectangle {
+					radius: 6
+					color: DefaultStyle.grey_0
+					border.width: 1
+					border.color: mainItem.cLine
 				}
 			}
 		}

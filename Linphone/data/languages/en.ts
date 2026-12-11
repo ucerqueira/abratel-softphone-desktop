@@ -1558,6 +1558,26 @@
         <translation>The window stays above the other programs (it only goes away when minimized)</translation>
     </message>
     <message>
+        <source>abratel_settings_record_all_title</source>
+        <translation>Record every call</translation>
+    </message>
+    <message>
+        <source>abratel_settings_record_all_subtitle</source>
+        <translation>The recordings stay on this computer, in the folder %1</translation>
+    </message>
+    <message>
+        <source>abratel_settings_record_open_folder</source>
+        <translation>Open the recordings folder</translation>
+    </message>
+    <message>
+        <source>abratel_settings_dtmf_title</source>
+        <translation>DTMF tones</translation>
+    </message>
+    <message>
+        <source>abratel_settings_dtmf_rfc2833</source>
+        <translation>RFC 2833 (default)</translation>
+    </message>
+    <message>
         <source>abratel_settings_auto_start_title</source>
         <translation>Start %1 with the computer</translation>
     </message>
@@ -9342,7 +9362,7 @@ Error in the chat</extracomment>
     </message>
     <message>
         <source>abratel_contact_number</source>
-        <translation>Number</translation>
+        <translation>Extension</translation>
     </message>
     <message>
         <source>abratel_contact_save</source>
@@ -9371,6 +9391,182 @@ Error in the chat</extracomment>
     <message>
         <source>abratel_device_no_speaker</source>
         <translation>No speaker</translation>
+    </message>
+    <message>
+        <source>abratel_shortcut_voicemail</source>
+        <translation>Voicemail</translation>
+    </message>
+    <message>
+        <source>abratel_shortcut_pickup</source>
+        <translation>Pickup</translation>
+    </message>
+    <message>
+        <source>abratel_shortcut_dtmf_needs_call</source>
+        <translation>DTMF tones: only during a call</translation>
+    </message>
+    <message>
+        <source>abratel_shortcut_created</source>
+        <translation>Shortcut created</translation>
+    </message>
+    <message>
+        <source>abratel_contacts_no_source</source>
+        <translation>No company contact list</translation>
+    </message>
+    <message>
+        <source>abratel_contacts_updated</source>
+        <translation>Contacts updated</translation>
+    </message>
+    <message>
+        <source>abratel_contacts_update_failed</source>
+        <translation>Could not update the contacts</translation>
+    </message>
+    <message>
+        <source>abratel_menu_shortcuts</source>
+        <translation>Shortcuts</translation>
+    </message>
+    <message>
+        <source>abratel_contact_make_shortcut</source>
+        <translation>Create shortcut</translation>
+    </message>
+    <message>
+        <source>abratel_contact_call_phone</source>
+        <translation>Call the phone number</translation>
+    </message>
+    <message>
+        <source>abratel_contact_unhide</source>
+        <translation>Show again</translation>
+    </message>
+    <message>
+        <source>abratel_contact_hide</source>
+        <translation>Hide</translation>
+    </message>
+    <message>
+        <source>abratel_contact_more</source>
+        <translation>More options</translation>
+    </message>
+    <message>
+        <source>abratel_contact_missing_fields</source>
+        <translation>Fill in the name and the extension</translation>
+    </message>
+    <message>
+        <source>abratel_contact_phone</source>
+        <translation>Phone (optional)</translation>
+    </message>
+    <message>
+        <source>abratel_contact_whatsapp</source>
+        <translation>WhatsApp (optional)</translation>
+    </message>
+    <message>
+        <source>abratel_contact_email</source>
+        <translation>E-mail (optional)</translation>
+    </message>
+    <message>
+        <source>abratel_contacts_refresh</source>
+        <translation>Refresh</translation>
+    </message>
+    <message>
+        <source>abratel_contacts_hidden</source>
+        <translation>Hidden (%1)</translation>
+    </message>
+    <message>
+        <source>abratel_shortcuts_hint</source>
+        <translation>Name, number and type: Call (dials the number) or DTMF tones (sends the keys during the call). Untick to hide a shortcut without deleting it.</translation>
+    </message>
+    <message>
+        <source>abratel_shortcut_enabled</source>
+        <translation>Enabled</translation>
+    </message>
+    <message>
+        <source>abratel_shortcut_number</source>
+        <translation>Number</translation>
+    </message>
+    <message>
+        <source>abratel_shortcut_type_dtmf</source>
+        <translation>DTMF tones</translation>
+    </message>
+    <message>
+        <source>abratel_shortcut_type_call</source>
+        <translation>Call</translation>
+    </message>
+    <message>
+        <source>abratel_shortcut_add</source>
+        <translation>Add shortcut</translation>
+    </message>
+    <message>
+        <source>abratel_call_recording</source>
+        <translation>recording</translation>
+    </message>
+    <message>
+        <source>abratel_history_elsewhere</source>
+        <translation>Other device</translation>
+    </message>
+    <message>
+        <source>abratel_history_declined</source>
+        <translation>Declined</translation>
+    </message>
+    <message>
+        <source>abratel_history_cancelled</source>
+        <translation>Cancelled</translation>
+    </message>
+    <message>
+        <source>abratel_history_not_answered</source>
+        <translation>Not answered</translation>
+    </message>
+    <message>
+        <source>abratel_menu_accounts</source>
+        <translation>Accounts</translation>
+    </message>
+    <message>
+        <source>abratel_account_add</source>
+        <translation>Add account</translation>
+    </message>
+    <message>
+        <source>abratel_account_name</source>
+        <translation>Account name</translation>
+    </message>
+    <message>
+        <source>abratel_account_user</source>
+        <translation>User</translation>
+    </message>
+    <message>
+        <source>abratel_account_password</source>
+        <translation>Password</translation>
+    </message>
+    <message>
+        <source>abratel_account_server</source>
+        <translation>Server (domain)</translation>
+    </message>
+    <message>
+        <source>abratel_account_port</source>
+        <translation>Port (optional)</translation>
+    </message>
+    <message>
+        <source>abratel_account_default</source>
+        <translation>Default</translation>
+    </message>
+    <message>
+        <source>abratel_account_remove</source>
+        <translation>Remove</translation>
+    </message>
+    <message>
+        <source>abratel_account_missing</source>
+        <translation>Fill in user, password and server</translation>
+    </message>
+    <message>
+        <source>abratel_account_connecting</source>
+        <translation>Connecting the account...</translation>
+    </message>
+    <message>
+        <source>abratel_account_abratel_label</source>
+        <translation>Extension %1 · Abratel</translation>
+    </message>
+    <message>
+        <source>abratel_account_switch</source>
+        <translation>Switch account</translation>
+    </message>
+    <message>
+        <source>abratel_close</source>
+        <translation>Close</translation>
     </message>
     <message>
         <source>abratel_dial_erase</source>

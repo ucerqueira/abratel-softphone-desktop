@@ -82,13 +82,46 @@ AbstractSettingsLayout {
                 propertyName: "noiseSuppressionEnabled"
                 propertyOwner: SettingsCpp
             }
+            // Abratel: "Gravar todas as chamadas" (on by default): every call is recorded to a local folder
             SwitchSetting {
                 Layout.fillWidth: true
-                //: "Activer l’enregistrement automatique des appels"
-                titleText: qsTr("settings_calls_auto_record_title")
+                objectName: "recordAllSetting"
+                //: "Gravar todas as chamadas"
+                titleText: qsTr("abratel_settings_record_all_title")
+                //: "As gravações ficam neste computador, na pasta %1"
+                subTitleText: qsTr("abratel_settings_record_all_subtitle").arg(UtilsCpp.getCaptureDirpaths())
                 propertyName: "automaticallyRecordCallsEnabled"
                 propertyOwner: SettingsCpp
                 visible: !SettingsCpp.disableCallRecordings
+            }
+            MediumButton {
+                visible: !SettingsCpp.disableCallRecordings
+                style: ButtonStyle.secondary
+                //: "Abrir a pasta das gravações"
+                text: qsTr("abratel_settings_record_open_folder")
+                onClicked: Qt.openUrlExternally("file:///" + UtilsCpp.getCaptureDirpaths().replace(/\\/g, "/"))
+            }
+            // Abratel: how the keys are sent during a call. RFC 2833 is what the PABX expects.
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: Utils.getSizeWithScreenRatio(20)
+                Text {
+                    Layout.fillWidth: true
+                    //: "Envio de tons (DTMF)"
+                    text: qsTr("abratel_settings_dtmf_title")
+                    font: Typography.p2l
+                    color: DefaultStyle.main2_600
+                    wrapMode: Text.WordWrap
+                }
+                Control.ComboBox {
+                    objectName: "dtmfModeSetting"
+                    Layout.preferredWidth: 220
+                    //: "RFC 2833 (padrão)"
+                    model: [qsTr("abratel_settings_dtmf_rfc2833"), "SIP INFO"]
+                    currentIndex: SettingsCpp.dtmfSipInfo ? 1 : 0
+                    onActivated: (index) => SettingsCpp.dtmfSipInfo = (index === 1)
+                    Accessible.name: qsTr("abratel_settings_dtmf_title")
+                }
             }
             SwitchSetting {
                 Layout.fillWidth: true

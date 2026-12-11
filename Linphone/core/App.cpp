@@ -1008,8 +1008,10 @@ void App::initLocale() {
 	// #else
 	QByteArray forcedLanguage = qgetenv("LINPHONE_FORCE_LANGUAGE");
 	lInfo() << log().arg("LINPHONE_FORCE_LANGUAGE=%1").arg(forcedLanguage);
+	// Abratel: the app is in Brazilian Portuguese whatever the language of Windows (LINPHONE_FORCE_LANGUAGE and the
+	// language saved in the settings, [ui] locale, still win)
 	QLocale sysLocale =
-	    forcedLanguage.isEmpty() ? QLocale(QLocale::system().name()) : QLocale(QString::fromUtf8(forcedLanguage));
+	    forcedLanguage.isEmpty() ? QLocale(QStringLiteral("pt_BR")) : QLocale(QString::fromUtf8(forcedLanguage));
 	// Abratel: any Portuguese system uses the Brazilian Portuguese translation (the only Portuguese one shipped)
 	if (sysLocale.language() == QLocale::Portuguese) sysLocale = QLocale(QStringLiteral("pt_BR"));
 	if (installLocale(*this, *mTranslatorCore, sysLocale)) {
@@ -1815,8 +1817,20 @@ void App::setSysTrayIcon() {
 		connect(systemTrayIcon, &QSystemTrayIcon::activated, this, [this](QSystemTrayIcon::ActivationReason reason) {
 			// Left-Click and Double Left-Click
 			if (reason == QSystemTrayIcon::Trigger || reason == QSystemTrayIcon::DoubleClick) {
+				// Abratel: the tray icon toggles the window. Decided on "visible and not minimized", never on the
+				// focus (the click on the tray takes the focus away first). A double click arrives as Trigger +
+				// DoubleClick: only the Trigger counts, or it would toggle twice.
 				auto mainWindow = getMainWindow();
-				if (mainWindow) mainWindow->show();
+				if (mainWindow && reason == QSystemTrayIcon::Trigger) {
+					if (mainWindow->isVisible() && mainWindow->visibility() != QWindow::Minimized) {
+						mainWindow->hide();
+					} else {
+						if (mainWindow->visibility() == QWindow::Minimized) mainWindow->showNormal();
+						else mainWindow->show();
+						mainWindow->raise();
+						mainWindow->requestActivate();
+					}
+				}
 			}
 		});
 	}
@@ -1860,7 +1874,7 @@ void App::setMacOSDockActions() {
 
 void App::setLocale(QString configLocale) {
 	if (!configLocale.isEmpty()) mLocale = QLocale(configLocale);
-	else mLocale = QLocale(QLocale::system().name());
+	else mLocale = QLocale(QStringLiteral("pt_BR")); // Abratel: Portuguese by default, not the system language
 	emit localeChanged();
 }
 

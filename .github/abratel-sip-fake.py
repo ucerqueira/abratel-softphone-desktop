@@ -3,8 +3,12 @@
 
 Aceita qualquer REGISTER (200 OK, sem senha), atende qualquer INVITE (180, depois 200 com um SDP de audio)
 e responde 200 ao resto. Serve so para o app mostrar "Conectado" e o painel de chamada nas fotos da tela.
-Nao e usado no produto.
+Tambem serve a lista de contatos da empresa em http://127.0.0.1:5067/contatos.json (abratel_contacts_url), mostra as
+linhas telephone-event do SDP de cada INVITE e conta os tons RFC 2833 (telephone-event) que chegam por RTP na porta
+40000. Nao e usado no produto.
 """
+import http.server
+import json
 import socket
 import sys
 import threading
@@ -14,6 +18,45 @@ HOST, PORT = "127.0.0.1", 5066
 sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 sock.bind((HOST, PORT))
 print("sip-fake ouvindo em %s:%d" % (HOST, PORT), flush=True)
+
+
+CONTATOS = {"versao": 1, "empresa": "Empresa de Teste", "contatos": [
+    {"nome": "Ana Recepção", "ramal": "900", "telefone": "(11) 4000-0900", "whatsapp": "", "email": "ana@exemplo.com.br"},
+    {"nome": "Bruno Suporte com um nome bem comprido para ver as reticências", "ramal": "929"},
+    {"nome": "Carla Financeiro", "ramal": "930", "telefone": "", "whatsapp": "11999990930", "email": ""},
+    {"nome": "", "ramal": "999"},
+]}
+
+
+class Contatos(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        body = json.dumps(CONTATOS).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+        print(time.strftime("%H:%M:%S"), "HTTP GET", self.path, flush=True)
+
+    def log_message(self, *args):
+        pass
+
+
+def rtp_listener():
+    rtp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    rtp.bind((HOST, 40000))
+    seen = set()
+    while True:
+        data, _ = rtp.recvfrom(4096)
+        if len(data) >= 16 and (data[1] & 0x7F) == 101:
+            key = (data[4:8], data[12])  # timestamp + event code
+            if key not in seen:
+                seen.add(key)
+                print(time.strftime("%H:%M:%S"), "RTP telephone-event (PT 101) tecla=%s" % "0123456789*#ABCD"[data[12] & 0x0F], flush=True)
+
+
+threading.Thread(target=rtp_listener, daemon=True).start()
+threading.Thread(target=http.server.HTTPServer((HOST, 5067), Contatos).serve_forever, daemon=True).start()
 
 
 def headers_of(text):
@@ -48,6 +91,10 @@ while True:
     first, lines = headers_of(text)
     method = first.split(" ", 1)[0]
     print(time.strftime("%H:%M:%S"), first, flush=True)
+    if method == "INVITE":
+        for line in text.split("\r\n"):
+            if line.startswith("m=audio") or "telephone-event" in line:
+                print("   SDP da oferta:", line, flush=True)
     if method == "ACK":
         continue
     if method == "REGISTER":
