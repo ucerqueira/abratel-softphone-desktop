@@ -54,7 +54,10 @@ void DesktopTools::bringToFront(QWindow *window) {
 	        << "foreground=" << static_cast<void *>(foreground) << "attached=" << attached
 	        << "exposed=" << window->isExposed();
 	SetWindowPos(handle, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-	SetWindowPos(handle, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+	// Abratel: a window kept always on top ("Manter a janela sempre visível") must stay topmost: the "topmost then
+	// not topmost" trick below was taking it away at every call (seen in the CI of 6.2.5.6)
+	if (!(window->flags() & Qt::WindowStaysOnTopHint))
+		SetWindowPos(handle, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
 	BringWindowToTop(handle);
 	SetForegroundWindow(handle);
 	SetActiveWindow(handle);
