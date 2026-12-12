@@ -90,11 +90,40 @@ void CoreModel::start() {
 	QString userAgent = ToolModel::computeUserAgent(config);
 	mCore->setUserAgent(Utils::appStringToCoreString(userAgent), LINPHONESDK_VERSION);
 	mCore->start();
-	// Abratel: only the 8 kHz codecs (G.711 / G.729) are offered. With Opus or Speex the DTMF tones would go as
-	// telephone-event/48000 or /16000, which the PABX (Asterisk 18.12) does not understand: the keys did not work
-	// on IVRs. With 8 kHz codecs they go as telephone-event/8000.
-	for (auto &payloadType : mCore->getAudioPayloadTypes()) {
-		if (payloadType->getClockRate() != 8000) payloadType->enable(false);
+	lInfo() << log().arg("Abratel: %1").arg(QString::fromUtf8(qgetenv("ABRATEL_LANGUAGE_INFO")));
+	// Abratel 6.2.5.8: same audio codecs as the Android app, in the same order: Opus first, then G.711 (PCMU, PCMA) and
+	// G.729; Speex and the others stay off. 6.2.5.6 / 6.2.5.7 turned every codec that is not 8 kHz off at each start
+	// (on the theory, not confirmed, that the DTMF tones failed with Opus) and that went into the saved config, so
+	// this is applied once, also to who comes from those versions; after that the codecs are the ones of the config
+	// (Settings > advanced > audio codecs). With RFC 2833 the SDK offers one telephone-event per clock rate in use
+	// (48000 for Opus, 8000 for G.711 / G.729) and sends the tones with the one the answer has: the one of the codec
+	// rate, or telephone-event/8000 when it is the only one (what Asterisk 18 answers).
+	if (config->getInt(SettingsModel::UiSection, "abratel_codecs_rev", 0) < 2) {
+		static const QStringList wanted = {"opus", "pcmu", "pcma", "g729"};
+		auto all = mCore->getAudioPayloadTypes();
+		std::list<std::shared_ptr<linphone::PayloadType>> ordered;
+		for (const auto &mime : wanted)
+			for (auto &payloadType : all)
+				if (Utils::coreStringToAppString(payloadType->getMimeType()).toLower() == mime)
+					ordered.push_back(payloadType);
+		for (auto &payloadType : all) {
+			bool isWanted = wanted.contains(Utils::coreStringToAppString(payloadType->getMimeType()).toLower());
+			payloadType->enable(isWanted);
+			if (!isWanted) ordered.push_back(payloadType);
+		}
+		mCore->setAudioPayloadTypes(ordered);
+		config->setInt(SettingsModel::UiSection, "abratel_codecs_rev", 2);
+		config->sync();
+		lInfo() << log().arg("Abratel: audio codecs set once to Opus, PCMU, PCMA, G729 (Opus is offered again)");
+	}
+	{
+		QStringList enabledCodecs;
+		for (auto &payloadType : mCore->getAudioPayloadTypes())
+			if (payloadType->enabled())
+				enabledCodecs << QStringLiteral("%1/%2")
+				                     .arg(Utils::coreStringToAppString(payloadType->getMimeType()))
+				                     .arg(payloadType->getClockRate());
+		lInfo() << log().arg("Abratel: audio codecs offered, in order: %1").arg(enabledCodecs.join(", "));
 	}
 	// Abratel: DTMF is sent by RFC 2833 unless the user chose SIP INFO in Settings (never both, never none)
 	if (mCore->getUseInfoForDtmf() && mCore->getUseRfc2833ForDtmf()) mCore->setUseInfoForDtmf(false);

@@ -8291,6 +8291,14 @@ Failed to create 1-1 conversation with %1 !</extracomment>
         <translation>Nova chamada</translation>
     </message>
     <message>
+        <source>abratel_call_transfer_cancel</source>
+        <translation>Cancelar transferência</translation>
+    </message>
+    <message>
+        <source>abratel_dial_no_last_number</source>
+        <translation>Nenhum número discado ainda</translation>
+    </message>
+    <message>
         <source>abratel_call_new_call_to</source>
         <translation>Ligar para (número)</translation>
     </message>

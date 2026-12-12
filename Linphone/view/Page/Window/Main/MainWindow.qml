@@ -16,14 +16,15 @@ AbstractWindow {
 	property bool firstConnection: true
     property int initialWidth
     property int initialHeight
-    // Abratel Phone: small tool window in the MicroSIP style (plain logical pixels), it remembers where it was.
-    // (the main screen sets the height from its content: see wantedHeight in AbratelMainLayout)
+    // Abratel Phone: small tool window in the MicroSIP style (plain logical pixels). The user can resize it (edges /
+    // corner) and it opens again with the same size and at the same place. The main screen sets the minimum height
+    // from its content and grows the window for the call card when needed (see applyHeight in AbratelMainLayout).
     width: 320
     height: 520
     minimumWidth: 320
     minimumHeight: 440
-    maximumWidth: 420
-    maximumHeight: 760
+    maximumWidth: 720
+    maximumHeight: 1400
     Settings {
         id: windowStore
         category: "abratel-window"
@@ -31,29 +32,48 @@ AbstractWindow {
         property int winY: -1
         property int winW: 320
         property int winH: 520
+        property bool placed: false // winX / winY are a real position (they may be negative: monitor on the left)
     }
     property bool geometryReady: false
+    // > 0 while the window is taller than the user left it only because of the call card: that height is temporary,
+    // it is not saved, and the user's height (this value) comes back when the call ends
+    property int heightBeforeCall: 0
     function storeGeometry() {
         if (!geometryReady || visibility !== Window.Windowed) return
         windowStore.winX = x
         windowStore.winY = y
+        windowStore.placed = true
         windowStore.winW = width
-        windowStore.winH = height
+        if (heightBeforeCall === 0) windowStore.winH = height
     }
     onXChanged: storeGeometry()
     onYChanged: storeGeometry()
     onWidthChanged: storeGeometry()
     onHeightChanged: storeGeometry()
+    // the saved position is only used if the title bar would land on a screen that exists now (a monitor may have
+    // been unplugged or moved since); otherwise the window opens centred on the main screen
+    function onSomeScreen(px, py, w) {
+        var screens = Qt.application.screens
+        for (var i = 0; i < screens.length; ++i) {
+            var sc = screens[i]
+            if (px + w - 60 > sc.virtualX && px + 60 < sc.virtualX + sc.width
+                && py >= sc.virtualY - 4 && py + 40 < sc.virtualY + sc.height)
+                return true
+        }
+        return false
+    }
     Component.onCompleted: {
         width = Math.max(minimumWidth, Math.min(maximumWidth, windowStore.winW))
-        height = Math.max(minimumHeight, Math.min(maximumHeight, windowStore.winH))
-        var known = windowStore.winX >= 0 && windowStore.winY >= 0
-                    && windowStore.winX + 80 < Screen.desktopAvailableWidth && windowStore.winY + 80 < Screen.desktopAvailableHeight
+        height = Math.max(minimumHeight, Math.min(maximumHeight, Math.max(200, Screen.desktopAvailableHeight - 40), windowStore.winH))
+        var known = (windowStore.placed || (windowStore.winX >= 0 && windowStore.winY >= 0))
+                    && onSomeScreen(windowStore.winX, windowStore.winY, width)
         x = known ? windowStore.winX : Math.max(0, Math.round((Screen.desktopAvailableWidth - width) / 2))
         y = known ? windowStore.winY : Math.max(0, Math.round((Screen.desktopAvailableHeight - height) / 2))
         initialWidth = width
         initialHeight = height
         geometryReady = true
+        console.info("[Abratel] janela: abre com " + width + " x " + height + " em " + x + "," + y
+                     + " (guardado " + windowStore.winW + " x " + windowStore.winH + (known ? "" : ", posição centralizada") + ")")
         applyAlwaysOnTop()
     }
 
@@ -65,7 +85,7 @@ AbstractWindow {
         // On Windows, Qt only gives the default title bar and buttons to a window whose flags are EXACTLY Qt.Window:
         // with any extra flag (the on-top one) the title bar disappears (seen in the CI screenshots of 6.2.5.5).
         // So the title bar, the system menu and the minimize / close buttons are always asked for explicitly
-        // (no maximize button: the window has the size of its content).
+        // (no maximize button: it is a small tool window; it is resized by its edges).
         var base = flags & ~Qt.WindowStaysOnTopHint
         if (base === Qt.Window)
             base = Qt.Window | Qt.WindowTitleHint | Qt.WindowSystemMenuHint | Qt.WindowMinimizeButtonHint | Qt.WindowCloseButtonHint

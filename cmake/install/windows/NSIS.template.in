@@ -19,6 +19,7 @@
   Var ADD_TO_PATH_CURRENT_USER
   Var INSTALL_DESKTOP
   Var IS_DEFAULT_INSTALLDIR
+  Var WAS_RUNNING ; Abratel: "1" when the installer had to close the running application
 ;--------------------------------
 ;Include Modern UI
 
@@ -291,25 +292,36 @@ Function AddToPath
     Pop $0
 FunctionEnd
 
-Function checkRunning
-	retry:
-	ClearErrors
-	ExecWait '"cmd" /C ""%SystemRoot%\System32\tasklist" /NH /FI "IMAGENAME eq @CPACK_NSIS_MUI_FINISHPAGE_RUN@" | "%SystemRoot%\System32\find" /I /C "@CPACK_NSIS_MUI_FINISHPAGE_RUN@""' $0
-	IntCmp $0 1 notRunning
-	MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "@CPACK_NSIS_MUI_FINISHPAGE_RUN@ is running. Please close it first from the application menu and restart the installation." /SD IDCANCEL IDRETRY retry
-	Abort
-	notRunning:
+;Abratel: installing over a previous version just works. The installer never asks the user to close the application
+;nor to uninstall the old version: it closes the application itself (when the files are about to be replaced, not
+;before: cancelling the wizard leaves everything as it was), removes the previous version silently and installs.
+;The user's data (account, contacts, shortcuts, settings) lives in the user profile and is not touched.
+Function closeRunningApp
+	nsExec::Exec '"$SYSDIR\taskkill.exe" /F /IM "@CPACK_NSIS_MUI_FINISHPAGE_RUN@"'
+	Pop $0
+	StrCmp $0 "0" 0 closeRunningAppDone
+	StrCpy $WAS_RUNNING "1"
+	Sleep 2000
+	closeRunningAppDone:
 FunctionEnd
 
-;Duplicate function because of shitty behavior of NSIS that need "un." form for uninstaller.
-Function un.checkRunning
-	retry:
-	ClearErrors
-	ExecWait '"cmd" /C ""%SystemRoot%\System32\tasklist" /NH /FI "IMAGENAME eq @CPACK_NSIS_MUI_FINISHPAGE_RUN@" | "%SystemRoot%\System32\find" /I /C "@CPACK_NSIS_MUI_FINISHPAGE_RUN@""' $0
-	IntCmp $0 1 notRunning
-	MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "@CPACK_NSIS_MUI_FINISHPAGE_RUN@ is running. Please close it first from the application menu and restart the installation." /SD IDCANCEL IDRETRY retry
-	Abort
-	notRunning:
+;Same thing for the uninstaller (NSIS needs the "un." form).
+Function un.closeRunningApp
+	nsExec::Exec '"$SYSDIR\taskkill.exe" /F /IM "@CPACK_NSIS_MUI_FINISHPAGE_RUN@"'
+	Pop $0
+	StrCmp $0 "0" 0 closeRunningAppDone
+	Sleep 2000
+	closeRunningAppDone:
+FunctionEnd
+
+;Silent upgrade (/S): the application is started again if it was running when the installer closed it
+;(through explorer.exe, so that it does not inherit the administrator rights of the installer).
+;With the wizard, the "run" box of the last page does it.
+Function .onInstSuccess
+	IfSilent 0 onInstSuccessDone
+	StrCmp $WAS_RUNNING "1" 0 onInstSuccessDone
+	Exec '"$WINDIR\explorer.exe" "$INSTDIR\bin\@CPACK_NSIS_MUI_FINISHPAGE_RUN@"'
+	onInstSuccessDone:
 FunctionEnd
 
 
@@ -710,6 +722,19 @@ Section "-Core installation"
   ;Use the entire tree produced by the INSTALL target.  Keep the
   ;list of directories here in sync with the RMDir commands below.
   
+  ; Abratel: close the running application and remove the previous version, without asking anything
+  Call closeRunningApp
+  ReadRegStr $0 HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\@CPACK_PACKAGE_INSTALL_REGISTRY_KEY@" "UninstallString"
+  StrCmp $0 "" previousVersionDone
+  IfFileExists "$0" 0 previousVersionDone
+  StrLen $2 "\Uninstall.exe"
+  StrCpy $3 $0 -$2 # remove "\Uninstall.exe" from UninstallString to get path
+  DetailPrint "Removing the previous version ($3)"
+  ClearErrors
+  ExecWait '"$0" /S _?=$3' ;silent; "_?=" makes it run in place, so ExecWait really waits for it
+  previousVersionDone:
+  ClearErrors
+
   Delete "$INSTDIR\*.*"
   SetOutPath "$PROGRAMFILES"
   RMDir /r "$INSTDIR"
@@ -824,7 +849,7 @@ FunctionEnd
 ; determine admin versus local install
 Function un.onInit
   
-  Call un.checkRunning
+  Call un.closeRunningApp
 	
   ClearErrors
   UserInfo::GetName
@@ -990,32 +1015,10 @@ SectionEnd
 
 
 Function .onInit
-  Call checkRunning
+  StrCpy $WAS_RUNNING "0"
+  ; Abratel: no "close the application" nor "uninstall the old version first" questions here: both are done
+  ; silently by the installation itself (section "-Core installation")
 
-notRunning:
-
-  ReadRegStr $0 HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\@CPACK_PACKAGE_INSTALL_REGISTRY_KEY@" "UninstallString"
-  StrCmp $0 "" inst
-
-  MessageBox MB_OKCANCEL|MB_ICONEXCLAMATION \
-  "@CPACK_PACKAGE_NAME@ is already installed. $\n$\nDo you want to continue and uninstall the old version before installing the new one?" \
-  IDOK uninst
-  Abort
-
-;Run the uninstaller
-uninst:
-  ClearErrors
-  StrLen $2 "\Uninstall.exe"
-  StrCpy $3 $0 -$2 # remove "\Uninstall.exe" from UninstallString to get path
-  ExecWait '$0 _?=$3' ;Do not copy the uninstaller to a temp file
-
-  IfErrors uninst_failed inst
-uninst_failed:
-  MessageBox MB_OK|MB_ICONSTOP "Uninstall failed."
-  Abort
-
-
-inst:
   ; Reads components status for registry
   !insertmacro SectionList "InitSection"
 

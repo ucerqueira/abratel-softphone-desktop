@@ -1008,16 +1008,42 @@ void App::initLocale() {
 	// #else
 	QByteArray forcedLanguage = qgetenv("LINPHONE_FORCE_LANGUAGE");
 	lInfo() << log().arg("LINPHONE_FORCE_LANGUAGE=%1").arg(forcedLanguage);
-	// Abratel: the app is in Brazilian Portuguese whatever the language of Windows (LINPHONE_FORCE_LANGUAGE and the
-	// language saved in the settings, [ui] locale, still win)
-	QLocale sysLocale =
-	    forcedLanguage.isEmpty() ? QLocale(QStringLiteral("pt_BR")) : QLocale(QString::fromUtf8(forcedLanguage));
-	// Abratel: any Portuguese system uses the Brazilian Portuguese translation (the only Portuguese one shipped)
-	if (sysLocale.language() == QLocale::Portuguese) sysLocale = QLocale(QStringLiteral("pt_BR"));
-	if (installLocale(*this, *mTranslatorCore, sysLocale)) {
-		qDebug() << "installed sys locale" << sysLocale.name();
-		setLocale(sysLocale.name());
+	// Abratel: the language follows the computer. Portuguese system (any country) -> Brazilian Portuguese, the only
+	// Portuguese translation that carries our texts; any other language -> that language if the app has it, otherwise
+	// English (the default translator installed above; it is also where our own texts come from in the languages we
+	// did not translate). "The language of the computer" is the user's list of preferred languages (the display
+	// language first), not the regional format of dates and numbers. LINPHONE_FORCE_LANGUAGE still wins (tests).
+	QStringList candidates;
+	if (!forcedLanguage.isEmpty()) candidates << QString::fromUtf8(forcedLanguage);
+	else {
+		candidates = QLocale::system().uiLanguages();
+		if (candidates.isEmpty()) candidates << QLocale::system().name();
 	}
+	// (this runs before the log file exists: the result is kept in the environment of the process and written to the
+	// log by CoreModel::start(), next to the other Abratel start-up lines)
+	auto report = [&candidates](const QString &chosen) {
+		qputenv("ABRATEL_LANGUAGE_INFO", QStringLiteral("app language %1; system languages: %2; regional format %3")
+		                                     .arg(chosen, candidates.join(", "), QLocale::system().name())
+		                                     .toUtf8());
+	};
+	for (const QString &candidate : candidates) {
+		QLocale sysLocale(QString(candidate).replace('-', '_'));
+		if (sysLocale.language() == QLocale::C) continue;
+		if (sysLocale.language() == QLocale::Portuguese) sysLocale = QLocale(QStringLiteral("pt_BR"));
+		if (sysLocale.language() == QLocale::English) {
+			// English is the default translator: nothing else to load
+			QLocale::setDefault(sysLocale);
+			setLocale(sysLocale.name());
+			report(QStringLiteral("English (%1)").arg(sysLocale.name()));
+			return;
+		}
+		if (installLocale(*this, *mTranslatorCore, sysLocale)) {
+			setLocale(sysLocale.name());
+			report(sysLocale.name());
+			return;
+		}
+	}
+	report(QStringLiteral("English (no translation for the system languages)"));
 }
 
 void App::initCppInterfaces() {
@@ -1874,7 +1900,8 @@ void App::setMacOSDockActions() {
 
 void App::setLocale(QString configLocale) {
 	if (!configLocale.isEmpty()) mLocale = QLocale(configLocale);
-	else mLocale = QLocale(QStringLiteral("pt_BR")); // Abratel: Portuguese by default, not the system language
+	else if (mLocale.language() == QLocale::C) mLocale = QLocale(QLocale::system().name());
+	// (Abratel: with no language saved in the settings, the one chosen by initLocale() from the system stays)
 	emit localeChanged();
 }
 

@@ -9285,6 +9285,14 @@ Error in the chat</extracomment>
         <translation>New call</translation>
     </message>
     <message>
+        <source>abratel_call_transfer_cancel</source>
+        <translation>Cancel transfer</translation>
+    </message>
+    <message>
+        <source>abratel_dial_no_last_number</source>
+        <translation>No number dialled yet</translation>
+    </message>
+    <message>
         <source>abratel_call_new_call_to</source>
         <translation>Call (number)</translation>
     </message>

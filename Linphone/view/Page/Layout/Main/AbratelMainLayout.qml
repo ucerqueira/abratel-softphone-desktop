@@ -51,6 +51,10 @@ Item {
 	// (fixed colours, never the system palette: its "highlighted text" is white and vanished on the light row)
 	readonly property color cPick: DefaultStyle.main2_200
 	readonly property int pad: 8
+	// "one blank line" between the blocks of the screen (about the height of a line of text); two lines = 2 * line
+	readonly property int line: 16
+	// keypad, buttons and the call card stop stretching at this width when the window is made wider
+	readonly property int maxContentWidth: 420
 
 	// --- Account / status ---
 	AccountProxy {
@@ -396,7 +400,7 @@ Item {
 			numberBox.editText = numberBox.editText.slice(0, -1)
 			event.accepted = true
 		} else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-			mainItem.dial(numberBox.editText)
+			mainItem.callOrRedial()
 			event.accepted = true
 		}
 	}
@@ -416,20 +420,32 @@ Item {
 		}
 	}
 
-	// --- The window takes the height of its content (keypad + shortcuts + selectors), like MicroSIP. During a call
-	//     the number field is hidden and the window also has to fit the call card (keypad + buttons): it only grows
-	//     for it, and comes back when the call ends. ---
-	readonly property int wantedHeight: Math.max(440, 50 + 30 + dialColumn.implicitHeight + 2 * pad + 24,
-												 callPanel.visible ? Math.min(720, 30 + Math.ceil(callsView.contentHeight) + 2 * pad + 24) : 0)
+	// --- Window size. The user can resize the window and the size is remembered (MainWindow keeps it). The content
+	//     only sets the MINIMUM height: what the current screen needs (keypad + shortcuts + selectors; during a call,
+	//     the call card with its keypad and buttons). If the window is smaller than that it grows: for good on the
+	//     idle screen (a new shortcut, the first start), only for the duration of the call when it is the call card
+	//     that does not fit - the user's height comes back when the call ends. ---
+	readonly property int idleHeight: Math.max(440, 8 + 36 + line + 30 + line + dialColumn.implicitHeight + pad + 24)
+	readonly property int wantedHeight: Math.max(idleHeight,
+												 callPanel.visible ? Math.min(760, 30 + Math.ceil(callsView.contentHeight) + 2 * pad + 24) : 0)
 	function applyHeight() {
 		var w = mainItem.Window.window
 		if (!w)
 			return
-		if (wantedHeight > w.maximumHeight)
-			w.maximumHeight = wantedHeight
+		if (!callPanel.visible && w.heightBeforeCall > 0) {
+			// the call is over: back to the height the user had
+			var back = Math.max(idleHeight, w.heightBeforeCall)
+			w.minimumHeight = idleHeight
+			w.height = back
+			w.heightBeforeCall = 0
+			return
+		}
+		if (w.height < wantedHeight) {
+			if (callPanel.visible && w.heightBeforeCall === 0 && w.height >= idleHeight)
+				w.heightBeforeCall = w.height
+			w.height = wantedHeight
+		}
 		w.minimumHeight = wantedHeight
-		w.maximumHeight = wantedHeight
-		w.height = wantedHeight
 	}
 	onWantedHeightChanged: applyHeight()
 	Component.onCompleted: {
@@ -456,6 +472,33 @@ Item {
 		interval: 5000
 		onTriggered: mainItem.notice = ""
 	}
+	// Green button / Enter on the Discar tab. With a number in the field it calls. With the field EMPTY the first
+	// press only brings the last dialled number back to the field; the second press (now with a number) calls it.
+	property double redialFilledAt: 0
+	property double dialedAt: 0
+	function callOrRedial() {
+		var typed = numberBox.editText.trim()
+		if (typed.length > 0) {
+			// (one Enter may arrive twice, from the field and from the combo: the press that filled never also calls)
+			if (Date.now() - redialFilledAt < 60)
+				return
+			dial(typed)
+			return
+		}
+		if (tabs.currentIndex !== 0 || accountsPanel.visible || shortcutsPanel.visible || callPanel.visible)
+			return
+		// (...and the press that called never also brings the number back to the field it has just emptied)
+		if (Date.now() - dialedAt < 60)
+			return
+		if (recentList.length > 0 && recentList[0].length > 0) {
+			redialFilledAt = Date.now()
+			numberBox.editText = recentList[0]
+			numberField.cursorPosition = numberField.text.length
+		} else {
+			//: "Nenhum número discado ainda"
+			say(qsTr("abratel_dial_no_last_number"), false)
+		}
+	}
 	function dial(number) {
 		number = (number || "").trim()
 		if (number.length === 0)
@@ -466,6 +509,7 @@ Item {
 			return
 		}
 		rememberNumber(number)
+		dialedAt = Date.now()
 		UtilsCpp.createCall(number)
 		numberBox.editText = ""
 	}
@@ -611,11 +655,12 @@ Item {
 				elide: Text.ElideRight
 				text: btn.label
 				color: btn.checked ? DefaultStyle.grey_0 : btn.labelColor
-				font.pixelSize: 12
+				font.pixelSize: btn.labelSize
 				font.weight: 500
 			}
 		}
 		property bool showLabel: true
+		property int labelSize: 12
 		MouseArea {
 			id: btnArea
 			anchors.fill: parent
@@ -883,7 +928,7 @@ Item {
 			Layout.fillWidth: true
 			Layout.fillHeight: false
 			Layout.margins: mainItem.pad
-			Layout.bottomMargin: 6
+			Layout.bottomMargin: mainItem.line
 			spacing: 6
 
 			Control.ComboBox {
@@ -898,7 +943,7 @@ Item {
 				font.weight: 500
 				//: "Número"
 				Accessible.name: qsTr("abratel_number_accessible_name")
-				onAccepted: mainItem.dial(editText)
+				onAccepted: mainItem.callOrRedial()
 				onActivated: (index) => { editText = mainItem.recentList[index] }
 				popup.popupType: Control.Popup.Item
 				// list of the recent numbers with fixed colours (the default row of the style writes the highlighted
@@ -952,7 +997,7 @@ Item {
 						font.pixelSize: 18
 					}
 					onTextEdited: numberBox.editText = text
-					onAccepted: mainItem.dial(text)
+					onAccepted: mainItem.callOrRedial()
 				}
 				// discreet chevron for the recent numbers (only when there are any)
 				indicator: Item {
@@ -1125,13 +1170,20 @@ Item {
 				Item {
 					ColumnLayout {
 						id: dialColumn
-						anchors.fill: parent
-						anchors.margins: mainItem.pad
-						spacing: 6
+						// one blank line below the tabs; in a wide window the keypad stops stretching and stays centred
+						anchors.top: parent.top
+						anchors.bottom: parent.bottom
+						anchors.topMargin: mainItem.line
+						anchors.bottomMargin: mainItem.pad
+						anchors.horizontalCenter: parent.horizontalCenter
+						width: Math.min(parent.width - 2 * mainItem.pad, mainItem.maxContentWidth)
+						spacing: 0
 
+						// (in a taller window the keys grow a little and the rest of the room goes to the blank lines)
 						GridLayout {
 							Layout.fillWidth: true
-							Layout.fillHeight: false
+							Layout.fillHeight: true
+							Layout.maximumHeight: 5 * 60 + 4 * 6
 							columns: 3
 							columnSpacing: 6
 							rowSpacing: 6
@@ -1145,6 +1197,7 @@ Item {
 								PadKey {
 									required property var modelData
 									Layout.fillWidth: true
+									Layout.fillHeight: true
 									Layout.preferredWidth: 1
 									label: modelData.k
 									letters: modelData.l
@@ -1154,6 +1207,7 @@ Item {
 							}
 							Item {
 								Layout.fillWidth: true
+								Layout.fillHeight: true
 								Layout.preferredWidth: 1
 								implicitWidth: 60
 								implicitHeight: 40
@@ -1161,6 +1215,7 @@ Item {
 							Rectangle {
 								id: callKey
 								Layout.fillWidth: true
+								Layout.fillHeight: true
 								Layout.preferredWidth: 1
 								implicitWidth: 60
 								implicitHeight: 40
@@ -1173,9 +1228,9 @@ Item {
 								Accessible.role: Accessible.Button
 								//: "Ligar"
 								Accessible.name: qsTr("abratel_dial_call")
-								Accessible.onPressAction: mainItem.dial(numberBox.editText)
-								Keys.onReturnPressed: mainItem.dial(numberBox.editText)
-								Keys.onSpacePressed: mainItem.dial(numberBox.editText)
+								Accessible.onPressAction: mainItem.callOrRedial()
+								Keys.onReturnPressed: mainItem.callOrRedial()
+								Keys.onSpacePressed: mainItem.callOrRedial()
 								EffectImage {
 									anchors.centerIn: parent
 									width: 20
@@ -1189,11 +1244,12 @@ Item {
 									anchors.fill: parent
 									hoverEnabled: true
 									cursorShape: Qt.PointingHandCursor
-									onClicked: mainItem.dial(numberBox.editText)
+									onClicked: mainItem.callOrRedial()
 								}
 							}
 							Rectangle {
 								Layout.fillWidth: true
+								Layout.fillHeight: true
 								Layout.preferredWidth: 1
 								implicitWidth: 60
 								implicitHeight: 40
@@ -1224,6 +1280,13 @@ Item {
 							}
 						}
 
+						// one blank line
+						Item {
+							Layout.fillHeight: true
+							Layout.minimumHeight: mainItem.line
+							Layout.preferredHeight: mainItem.line
+							Layout.maximumHeight: 4 * mainItem.line
+						}
 						// Shortcuts (2 columns, like MicroSIP) and "Atender sozinho"
 						GridLayout {
 							Layout.fillWidth: true
@@ -1257,6 +1320,12 @@ Item {
 							}
 						}
 
+						// two blank lines (and whatever is left of a taller window: the selectors stay at the bottom)
+						Item {
+							Layout.fillHeight: true
+							Layout.minimumHeight: 2 * mainItem.line
+							Layout.preferredHeight: 2 * mainItem.line
+						}
 						// Microphone (left) / speaker (right) of the calls, last row of the screen, below the shortcuts.
 						// Changed on the spot (same lists and properties as the audio settings page; the choice is
 						// saved right away, like "Atender sozinho" above)
@@ -1302,10 +1371,6 @@ Item {
 									SettingsCpp.save()
 								}
 							}
-						}
-
-						Item {
-							Layout.fillHeight: true
 						}
 					}
 				}
@@ -2109,6 +2174,7 @@ Item {
 						mainItem.sentDigits = ""
 					else
 						mainItem.callInput = null
+					mainItem.applyHeight()
 					mainItem.grabFocus()
 				}
 				// (the list's haveCall flag is still false while the first call is being added: count the rows instead)
@@ -2223,7 +2289,8 @@ Item {
 								}
 							}
 						}
-						width: callsView.width
+						width: Math.min(callsView.width, mainItem.maxContentWidth)
+						x: Math.round((callsView.width - width) / 2)
 						height: cardLayout.implicitHeight + 20
 						radius: 8
 						color: mainItem.cKey
@@ -2341,6 +2408,8 @@ Item {
 							GridLayout {
 								visible: !card.incoming && !card.ended
 								Layout.fillWidth: true
+								// one blank line between the keypad and the buttons
+								Layout.topMargin: mainItem.line - cardLayout.spacing
 								columns: 2
 								columnSpacing: 6
 								rowSpacing: 6
@@ -2378,6 +2447,25 @@ Item {
 									onClicked: {
 										card.showNewCall = false
 										card.showTransfer = !card.showTransfer
+										transferField.text = ""
+									}
+								}
+								// "*1" on the PBX: drops the consultation leg of a transfer and comes back to the first
+								// call. Only here, on the call card: it does not exist on the idle screen.
+								FlatButton {
+									objectName: "callCancelTransferButton"
+									Layout.fillWidth: true
+									Layout.preferredWidth: 1
+									enabled: card.running
+									//: "Cancelar transferência"
+									label: qsTr("abratel_call_transfer_cancel")
+									labelSize: 11
+									baseColor: DefaultStyle.grey_0
+									onClicked: {
+										card.sendSequence("*1")
+										mainItem.sentDigits = (mainItem.sentDigits + "*1").slice(-64)
+										card.transferSent = false
+										card.showTransfer = false
 										transferField.text = ""
 									}
 								}
@@ -2511,11 +2599,28 @@ Item {
 									}
 								}
 							}
-							// volume of this call (the SDK only has a volume while a call is running)
+							FlatButton {
+								visible: !card.incoming
+								Layout.fillWidth: true
+								Layout.preferredHeight: 34
+								// two blank lines between the buttons of the call and "Desligar"
+								Layout.topMargin: 2 * mainItem.line - cardLayout.spacing
+								enabled: !card.ended
+								objectName: "hangupButton"
+								//: "Desligar"
+								label: qsTr("abratel_call_hangup")
+								iconSource: AppIcons.endCall
+								baseColor: mainItem.cRed
+								labelColor: DefaultStyle.grey_0
+								onClicked: card.call.core.lTerminate()
+							}
+							// volume of this call, last on the card, one blank line below "Desligar" (the SDK only has a volume while a
+							// call is running)
 							GainSlider {
 								visible: card.running
 								Layout.fillWidth: true
 								Layout.fillHeight: false
+								Layout.topMargin: mainItem.line - cardLayout.spacing
 								iconSource: AppIcons.speaker
 								//: "Volume do alto-falante"
 								name: qsTr("abratel_volume_speaker")
@@ -2531,19 +2636,6 @@ Item {
 								name: qsTr("abratel_volume_microphone")
 								gainValue: SettingsCpp.captureGain > 0 ? SettingsCpp.captureGain : 1
 								onMoved: (value) => SettingsCpp.lSetCaptureGain(value)
-							}
-							FlatButton {
-								visible: !card.incoming
-								Layout.fillWidth: true
-								Layout.preferredHeight: 34
-								enabled: !card.ended
-								objectName: "hangupButton"
-								//: "Desligar"
-								label: qsTr("abratel_call_hangup")
-								iconSource: AppIcons.endCall
-								baseColor: mainItem.cRed
-								labelColor: DefaultStyle.grey_0
-								onClicked: card.call.core.lTerminate()
 							}
 						}
 					}

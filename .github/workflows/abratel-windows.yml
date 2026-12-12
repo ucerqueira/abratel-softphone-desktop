@@ -191,7 +191,7 @@ jobs:
       - name: Teste de fumaca (telas)
         if: success()
         continue-on-error: true
-        timeout-minutes: 15
+        timeout-minutes: 35
         run: |
           $ErrorActionPreference = 'Continue'
           $stage = Get-ChildItem "$env:BUILD_DIR\_CPack_Packages\win64\NSIS" -Directory | Select-Object -First 1
@@ -210,6 +210,7 @@ jobs:
             [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr h, int i);
             [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
             [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
+            [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr h, int x, int y, int w, int hgt, bool repaint);
           }
           "@
           function Shot($name, $p) {
@@ -313,9 +314,57 @@ jobs:
           New-Item -Path $tema -Force | Out-Null
           "tema dos aplicativos antes: AppsUseLightTheme=$((Get-ItemProperty -Path $tema -ErrorAction SilentlyContinue).AppsUseLightTheme)"
           Set-ItemProperty -Path $tema -Name AppsUseLightTheme -Value 1 -Type DWord
-          # 1) primeira execucao SEM forcar idioma (o runner e em ingles): tem de abrir em portugues
-          $p = Run 'run1' 45
-          Shot '1-ativacao-windows-em-ingles' $p
+          # Conferencias (OK / FALHOU) que o passo "Conferencias" le no fim
+          function Check($ok, $texto) {
+            $linha = "$(if ($ok) { 'OK     ' } else { 'FALHOU ' }) $texto"
+            Write-Host $linha
+            Add-Content -Path shots\conferencia.txt -Value $linha -Encoding UTF8
+          }
+          # ultima linha do log do app (arquivo em %LOCALAPPDATA%) que casa com o padrao
+          function LogDoApp($padrao) {
+            $l = Get-ChildItem "$env:LOCALAPPDATA\abratel-softphone" -Recurse -Filter *.log -ErrorAction SilentlyContinue | Sort-Object LastWriteTime |
+                 ForEach-Object { Select-String -Path $_.FullName -Pattern $padrao -ErrorAction SilentlyContinue } | Select-Object -Last 1
+            if ($l) { return $l.Line -replace '^.*MESSAGE ', '' }
+            return ''
+          }
+          # IDIOMA: o app segue o idioma do computador (lista de idiomas preferidos do usuario do Windows). O runner e en-US.
+          # Troca-se a lista de idiomas do usuario (Set-WinUserLanguageList, o mesmo que Configuracoes > Hora e idioma) e a
+          # preferencia de idioma de exibicao; se o Qt nao enxergar a troca neste runner (sem pacote de idioma instalado),
+          # a execucao e repetida com LINPHONE_FORCE_LANGUAGE, que o app tambem obedece - e isso fica escrito no log.
+          function SetLang($lang) {
+            try { Set-WinUserLanguageList -LanguageList $lang -Force -ErrorAction Stop } catch { Write-Host "Set-WinUserLanguageList $lang falhou: $_" }
+            try { Set-ItemProperty -Path 'HKCU:\Control Panel\Desktop' -Name PreferredUILanguages -Value @($lang) -Type MultiString -ErrorAction Stop } catch { Write-Host "PreferredUILanguages: $_" }
+            Write-Host "idioma do Windows agora: lista do usuario = $((Get-WinUserLanguageList | ForEach-Object { $_.LanguageTag }) -join ', ')"
+          }
+          $script:idiomaComo = @{}
+          function RunIdioma($tag, $lang, $esperado, $forcar, $wait) {
+            Remove-Item Env:LINPHONE_FORCE_LANGUAGE -ErrorAction SilentlyContinue
+            SetLang $lang
+            $p = Run $tag $wait
+            $viu = LogDoApp 'Abratel: app language'
+            Write-Host "idioma [$tag, Windows $lang]: $viu"
+            if ($viu -match "app language $esperado") { $script:idiomaComo[$lang] = 'idioma do Windows'; return $p }
+            Write-Host "::warning::idioma: com o Windows em $lang o app NAO mostrou '$esperado' pela lista de idiomas do usuario; repetindo com LINPHONE_FORCE_LANGUAGE=$forcar"
+            Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 3
+            $env:LINPHONE_FORCE_LANGUAGE = $forcar
+            $p = Run "$tag-forcado" $wait
+            Write-Host "idioma [$tag, LINPHONE_FORCE_LANGUAGE=$forcar]: $(LogDoApp 'Abratel: app language')"
+            $script:idiomaComo[$lang] = "LINPHONE_FORCE_LANGUAGE=$forcar"
+            return $p
+          }
+          "idioma do runner: lista do usuario = $((Get-WinUserLanguageList | ForEach-Object { $_.LanguageTag }) -join ', '); exibicao = $((Get-UICulture).Name); formato = $((Get-Culture).Name)"
+          # 0) primeira execucao com o Windows como o runner vem (en-US): a tela de ativacao tem de sair em INGLES
+          $p = Run 'run0' 45
+          Shot '0-idioma-windows-en-US-ativacao' $p
+          $viu0 = LogDoApp 'Abratel: app language'
+          "idioma [run0, Windows como veio]: $viu0"
+          Check ($viu0 -match 'app language English') "idioma: Windows en-US -> app em ingles ($viu0)"
+          Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 3
+          # 1) Windows em pt-BR: tela de ativacao em portugues; o resto do teste segue em portugues
+          $p = RunIdioma 'run1' 'pt-BR' 'pt_BR' 'pt_BR' 45
+          Shot '1-idioma-windows-pt-BR-ativacao' $p
+          $viu1 = LogDoApp 'Abratel: app language'
+          Check ($viu1 -match 'app language pt_BR') "idioma: Windows pt-BR -> app em portugues ($viu1) [como: $($script:idiomaComo['pt-BR'])]"
           $r = Rect $p; if ($r) { "run1 janela: $($r.L),$($r.T) - $($r.R),$($r.B)  ($($r.R - $r.L) x $($r.B - $r.T))" }
           Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 3
           $rc = Get-ChildItem "$env:LOCALAPPDATA", "$env:APPDATA" -Recurse -Filter linphonerc -ErrorAction SilentlyContinue | Where-Object { $_.FullName -match 'abratel' } | Select-Object -First 1
@@ -323,9 +372,10 @@ jobs:
           # 2) conta ficticia (ramal 928) num servidor SIP de mentira local (.github/abratel-sip-fake.py), que tambem
           #    serve a lista de contatos da empresa (abratel_contacts_url) e conta os tons RFC 2833 recebidos.
           #    O linphonerc comeca com automatically_record_calls=1, como o 6.2.5.6 deixava: tem de virar 0 sozinho.
+          #    E com o Opus desligado ([audio_codec_0] enabled=0), como o 6.2.5.6 / 6.2.5.7 gravavam: tem de religar sozinho.
           if ($rc) {
             $srv = Start-Process python -ArgumentList '.github\abratel-sip-fake.py' -PassThru -NoNewWindow -RedirectStandardOutput 'shots\sip-fake.log' -RedirectStandardError 'shots\sip-fake.err.log'
-            $seed = "[sip]`ndefault_proxy=0`n`n[proxy_0]`nreg_proxy=<sip:127.0.0.1:5066;transport=udp>`nreg_identity=`"Teste CI`" <sip:928@127.0.0.1>`nreg_expires=3600`nreg_sendregister=1`n`n[proxy_1]`nreg_proxy=<sip:127.0.0.1:5066;transport=udp>`nreg_identity=`"Teste CI 2`" <sip:929@127.0.0.1>`nreg_expires=3600`nreg_sendregister=1`n`n[ui]`nabratel_contacts_url=http://127.0.0.1:5067/contatos.json`nautomatically_record_calls=1`n"
+            $seed = "[sip]`ndefault_proxy=0`n`n[proxy_0]`nreg_proxy=<sip:127.0.0.1:5066;transport=udp>`nreg_identity=`"Teste CI`" <sip:928@127.0.0.1>`nreg_expires=3600`nreg_sendregister=1`n`n[proxy_1]`nreg_proxy=<sip:127.0.0.1:5066;transport=udp>`nreg_identity=`"Teste CI 2`" <sip:929@127.0.0.1>`nreg_expires=3600`nreg_sendregister=1`n`n[ui]`nabratel_contacts_url=http://127.0.0.1:5067/contatos.json`nautomatically_record_calls=1`n`n[audio_codec_0]`nmime=opus`nrate=48000`nchannels=2`nenabled=0`n"
             [IO.File]::WriteAllText($rc.FullName, $seed)
             $p = Run 'run3' 40
             Shot '3-discar' $p
@@ -338,22 +388,24 @@ jobs:
               Estado 'ao abrir'
               $w = $r.R - $r.L
               $top = $r.T + 31                 # fim da barra de titulo
-              $yTab = $top + 50 + 15           # campo do numero + meio da faixa das abas
+              $yTab = $top + 60 + 15           # campo do numero + uma linha em branco + meio da faixa das abas
+              # abas pela acessibilidade (nome da aba); se nao achar, a posicao prevista
+              function Tab($nome, $f) { Btn $p $nome ($r.L + [int]($w * $f)) $yTab 'TabItem' | Out-Null }
               $yBtn = $r.B - 8 - 24 - 8 - 14   # botoes do rodape de uma aba (acima da linha de estado)
               $xGear = $r.R - 29; $yGear = $top + 26
               # Contatos: lista da empresa baixada sozinha; contato novo (so nome + ramal); menu do contato
-              Click ($r.L + [int]($w * 0.5)) $yTab; Start-Sleep 5; Shot '4-contatos-da-empresa' $p
+              Tab 'Contatos' 0.5; Start-Sleep 5; Shot '4-contatos-da-empresa' $p
               Click ($r.L + [int]($w * 0.27)) $yBtn; Start-Sleep 2
               [System.Windows.Forms.SendKeys]::SendWait('Maria Teste{ENTER}'); Start-Sleep 1
               [System.Windows.Forms.SendKeys]::SendWait('931'); Start-Sleep 1; Shot '4b-contato-novo-formulario' $p
               [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep 3; Shot '4c-contato-novo-na-lista' $p; Estado 'depois do contato novo'
-              Click ($r.R - 28) ($top + 50 + 30 + 19); Start-Sleep 2; Shot '4d-contato-menu' $p
+              Click ($r.R - 28) ($top + 60 + 30 + 19); Start-Sleep 2; Shot '4d-contato-menu' $p
               # oculta o primeiro contato da empresa (tem de continuar oculto depois das atualizacoes da lista)
               if (-not (Btn $p 'Ocultar' 0 0 'MenuItem')) { [System.Windows.Forms.SendKeys]::SendWait('{ESC}') }
               Start-Sleep 2; Shot '4e-contato-oculto' $p
               Estado 'depois do menu do contato'
-              Click ($r.L + [int]($w * 0.84)) $yTab; Start-Sleep 5; Shot '5-historico' $p
-              Click ($r.L + [int]($w * 0.16)) $yTab; Start-Sleep 3
+              Tab 'Histórico' 0.84; Start-Sleep 5; Shot '5-historico' $p
+              Tab 'Discar' 0.16; Start-Sleep 3
               Click $xGear $yGear; Start-Sleep 3; Shot '6-menu' $p
               [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1
               # digita SEM clicar no campo (o teclado tem de cair no numero); Enter liga
@@ -365,7 +417,7 @@ jobs:
               # o teclado do computador manda DTMF (sem clicar em nada) e a linha "Enviado" mostra o que saiu
               foreach ($k in '5', '1', '2', '*', '#') { [System.Windows.Forms.SendKeys]::SendWait($k); Start-Sleep -Milliseconds 700 }
               # ...e uma tecla clicada no teclado da tela (o 8)
-              Click ($r.L + [int]($w * 0.5)) ($r.T + 240); Start-Sleep 2; Shot '9a-teclas-digitadas' $p
+              Btn $p '8' ($r.L + [int]($w * 0.5)) ($r.T + 240) | Out-Null; Start-Sleep 2; Shot '9a-teclas-digitadas' $p
               # botoes da chamada, abaixo do teclado (posicoes previstas relativas a janela)
               $xL = $r.L + [int]($w * 0.29); $xR = $r.L + [int]($w * 0.72); $yRow1 = $r.T + 314; $yRow2 = $r.T + 350; $yRow3 = $r.T + 386
               Btn $p 'Gravar' $xL $yRow3 | Out-Null; Start-Sleep 3; Shot '9b-gravando' $p
@@ -380,22 +432,49 @@ jobs:
               [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep 4; Shot '13-transferencia-enviada' $p
               # "Falar antes" fecha o aviso
               Btn $p 'Falar antes' ($r.L + [int]($w * 0.79)) ($r.T + 422) | Out-Null; Start-Sleep 2; Shot '14-depois-de-falar-antes' $p
+              # "Cancelar transferencia" (so existe na tela da chamada): manda *1
+              Btn $p 'Cancelar transferência' $xR $yRow2 | Out-Null; Start-Sleep 3; Shot '14a0-cancelar-transferencia' $p
               # nova chamada: tambem tem o campo proprio (so a foto; fecha sem ligar)
               Btn $p 'Nova chamada' $xR $yRow3 | Out-Null; Start-Sleep 2; Shot '14a-nova-chamada-campo' $p
               Btn $p 'Nova chamada' $xR $yRow3 | Out-Null; Start-Sleep 1
               # para a gravacao, desliga e confere o historico (com a duracao da conversa)
               Btn $p 'Parar gravação' $xL $yRow3 | Out-Null; Start-Sleep 2; Shot '14b-gravacao-parada' $p
               Btn $p 'Desligar' ($r.L + [int]($w * 0.5)) ($r.T + 472) | Out-Null; Start-Sleep 4
-              Click ($r.L + [int]($w * 0.84)) $yTab; Start-Sleep 4; Shot '15-historico-com-duracao' $p
+              Tab 'Histórico' 0.84; Start-Sleep 4; Shot '15-historico-com-duracao' $p
               "depois da chamada: saiu=$($p.HasExited)"; Estado 'depois da chamada'
               $rc15 = Rect $p; if ($rc15) { "janela depois da chamada: $($rc15.R - $rc15.L) x $($rc15.B - $rc15.T)" }
-              Click ($r.L + [int]($w * 0.16)) $yTab; Start-Sleep 3; Shot '15b-discar-depois-da-chamada' $p
+              Tab 'Discar' 0.16; Start-Sleep 3; Shot '15b-discar-depois-da-chamada' $p
               # lista dos numeros recentes (seta do campo), com o mouse no item
               Click ($r.R - 59) ($top + 26); Start-Sleep 2
               [W]::SetCursorPos($r.L + [int]($w * 0.4), $top + 59) | Out-Null; Start-Sleep 2; Shot '16-numeros-recentes' $p
               [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1
+              # OPUS: tres chamadas que o servidor de mentira atende com Opus (o numero escolhe a resposta) e tres teclas
+              # em cada uma, pelo teclado do computador: 4848 = Opus + telephone-event/48000 (teclas 1 2 3);
+              # 4808 = Opus + so telephone-event/8000 (4 5 6); 4801 = idem, com o PT 101 do Asterisk 18 (7 8 9)
+              foreach ($t in @(@('4848', '123', '16a-opus-telephone-event-48000'), @('4808', '456', '16b-opus-so-telephone-event-8000'), @('4801', '789', '16c-opus-so-telephone-event-8000-pt101'))) {
+                [W]::SetForegroundWindow($h) | Out-Null; Start-Sleep 1
+                [System.Windows.Forms.SendKeys]::SendWait($t[0] + '{ENTER}'); Start-Sleep 8
+                foreach ($k in $t[1].ToCharArray()) { [System.Windows.Forms.SendKeys]::SendWait([string]$k); Start-Sleep -Milliseconds 800 }
+                Start-Sleep 2; Shot $t[2] $p
+                Btn $p 'Desligar' 0 0 | Out-Null; Start-Sleep 6
+              }
+              # REDISCAR: campo vazio. 1o aperto no botao verde so traz o ultimo numero (4801) para o campo; o 2o liga.
+              [W]::SetForegroundWindow($h) | Out-Null; Start-Sleep 1
+              Shot '16d-rediscar-0-campo-vazio' $p
+              $xCall = $r.L + [int]($w * 0.5); $yCall = $top + 60 + 30 + 16 + 4 * 48 + 20
+              Btn $p 'Ligar' $xCall $yCall | Out-Null; Start-Sleep 2; Shot '16e-rediscar-1o-aperto-traz-o-ultimo-numero' $p
+              "rediscar: INVITEs para 4801 depois do 1o aperto = $(@(Select-String -Path shots\sip-fake.log -Pattern 'INVITE sip:4801@').Count) (tem de ser 1: so a chamada do teste do Opus)"
+              Btn $p 'Ligar' $xCall $yCall | Out-Null; Start-Sleep 2; Shot '16f-rediscar-2o-aperto-chamando' $p
+              Start-Sleep 7; Shot '16g-rediscar-em-chamada' $p
+              Btn $p 'Desligar' 0 0 | Out-Null; Start-Sleep 6
+              # ...e pelo Enter, que faz o mesmo: 1o Enter traz o numero, o 2o liga
+              [W]::SetForegroundWindow($h) | Out-Null; Start-Sleep 1
+              [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep 2; Shot '16h-rediscar-enter-1o-traz-o-numero' $p
+              [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep 9; Shot '16i-rediscar-enter-2o-em-chamada' $p
+              Btn $p 'Desligar' 0 0 | Out-Null; Start-Sleep 6
+              $rc16 = Rect $p; if ($rc16) { "janela depois das chamadas de teste: $($rc16.R - $rc16.L) x $($rc16.B - $rc16.T)" }
               # seletores de microfone / alto-falante na ultima linha, abaixo dos atalhos (abertos)
-              $yDev = $r.B - 59
+              $yDev = $r.B - 53
               Click ($r.L + [int]($w * 0.27)) $yDev; Start-Sleep 3; Shot '17-microfone-aberto' $p
               [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1
               Click ($r.L + [int]($w * 0.73)) $yDev; Start-Sleep 3; Shot '18-alto-falante-aberto' $p
@@ -409,7 +488,7 @@ jobs:
               Click $xGear $yGear; Start-Sleep 3
               Click ($r.L + [int]($w * 0.6)) ($top + 44 + 60); Start-Sleep 3; Shot '19-atalhos' $p
               Click ($r.L + [int]($w * 0.5)) ($yBtn - 34); Start-Sleep 2
-              Click ($r.L + [int]($w * 0.3)) ($top + 171); Start-Sleep 1
+              Click ($r.L + [int]($w * 0.3)) ($top + 181); Start-Sleep 1
               [System.Windows.Forms.SendKeys]::SendWait('Portaria{TAB}900'); Start-Sleep 1; Shot '20-atalho-novo' $p
               Click ($r.L + [int]($w * 0.27)) $yBtn; Start-Sleep 3; Shot '21-discar-com-atalho' $p
               $r2 = Rect $p; if ($r2) { "janela depois do atalho: $($r2.R - $r2.L) x $($r2.B - $r2.T)"; $r = $r2; $yBtn = $r.B - 8 - 24 - 8 - 14 }
@@ -418,13 +497,13 @@ jobs:
               Click ($r.L + [int]($w * 0.6)) ($top + 44 + 100); Start-Sleep 3; Shot '21b-contas' $p
               # com Contas aberto, clicar numa aba fecha o painel e mostra a aba. Em Contatos a lista ja e a nova
               # (ramal 932 entrou, 930 saiu), baixada sozinha; o contato oculto e o do usuario continuam como estavam
-              Click ($r.L + [int]($w * 0.5)) $yTab; Start-Sleep 4; Shot '21b2-contas-aberto-clique-em-contatos' $p
+              Tab 'Contatos' 0.5; Start-Sleep 4; Shot '21b2-contas-aberto-clique-em-contatos' $p
               Click $xGear $yGear; Start-Sleep 3
               Click ($r.L + [int]($w * 0.6)) ($top + 44 + 60); Start-Sleep 3
-              Click ($r.L + [int]($w * 0.84)) $yTab; Start-Sleep 3; Shot '21b3-atalhos-aberto-clique-em-historico' $p
+              Tab 'Histórico' 0.84; Start-Sleep 3; Shot '21b3-atalhos-aberto-clique-em-historico' $p
               Click $xGear $yGear; Start-Sleep 3
               Click ($r.L + [int]($w * 0.6)) ($top + 44 + 100); Start-Sleep 3
-              Click ($r.L + [int]($w * 0.16)) $yTab; Start-Sleep 3; Shot '21b4-contas-aberto-clique-em-discar' $p
+              Tab 'Discar' 0.16; Start-Sleep 3; Shot '21b4-contas-aberto-clique-em-discar' $p
               Click $xGear $yGear; Start-Sleep 3
               Click ($r.L + [int]($w * 0.6)) ($top + 44 + 100); Start-Sleep 3
               Click ($r.L + [int]($w * 0.27)) $yBtn; Start-Sleep 2; Shot '21c-conta-nova-formulario' $p
@@ -464,10 +543,36 @@ jobs:
             $p = Run 'run4' 35
             Shot '24-reinicio-discar' $p
             $r = Rect $p
+            $rz = $null
             if ($r) {
               $w = $r.R - $r.L
-              Click ($r.L + [int]($w * 0.5)) ($r.T + 31 + 50 + 15); Start-Sleep 4; Shot '25-reinicio-contatos' $p
+              "janela ao reabrir (tamanho do conteudo, nunca redimensionada): $($r.L),$($r.T)  $w x $($r.B - $r.T)"
+              Click ($r.L + [int]($w * 0.5)) ($r.T + 31 + 60 + 15); Start-Sleep 4; Shot '25-reinicio-contatos' $p
+              # JANELA REDIMENSIONAVEL: muda o tamanho e o lugar da janela (como o usuario arrastando a borda), fecha
+              # e abre de novo: tem de voltar do mesmo tamanho, no mesmo lugar
+              [W]::MoveWindow($p.MainWindowHandle, 250, 30, 436, 690, $true) | Out-Null; Start-Sleep 4
+              $rz = Rect $p
+              "janela redimensionada para: $($rz.L),$($rz.T)  $($rz.R - $rz.L) x $($rz.B - $rz.T)"
+              Shot '25b-janela-redimensionada-436x690' $p
+              $w = $rz.R - $rz.L
+              Click ($rz.L + [int]($w * 0.16)) ($rz.T + 31 + 60 + 15); Start-Sleep 3; Shot '25c-janela-redimensionada-discar' $p
             }
+            Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 3
+            $p = Run 'run4b' 35
+            Shot '25d-reinicio-mesmo-tamanho' $p
+            $r = Rect $p
+            if ($r -and $rz) {
+              "janela ao reabrir depois de redimensionada: $($r.L),$($r.T)  $($r.R - $r.L) x $($r.B - $r.T)"
+              Check (($r.R - $r.L) -eq ($rz.R - $rz.L) -and ($r.B - $r.T) -eq ($rz.B - $rz.T)) "janela: reabre do tamanho que o usuario deixou ($($rz.R - $rz.L) x $($rz.B - $rz.T) -> $($r.R - $r.L) x $($r.B - $r.T))"
+              Check ($r.L -eq $rz.L -and $r.T -eq $rz.T) "janela: reabre no mesmo lugar ($($rz.L),$($rz.T) -> $($r.L),$($r.T))"
+              # uma chamada com a janela ja grande: nao precisa crescer, e continua do mesmo tamanho depois
+              [W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null; Start-Sleep 1
+              [System.Windows.Forms.SendKeys]::SendWait('4004{ENTER}'); Start-Sleep 9; Shot '25e-janela-grande-em-chamada' $p
+              $rcall = Rect $p; "janela grande, em chamada: $($rcall.R - $rcall.L) x $($rcall.B - $rcall.T)"
+              Btn $p 'Desligar' 0 0 | Out-Null; Start-Sleep 6
+              $rpos = Rect $p; "janela grande, depois da chamada: $($rpos.R - $rpos.L) x $($rpos.B - $rpos.T)"
+              Check (($rpos.B - $rpos.T) -eq ($rz.B - $rz.T)) "janela: depois de uma chamada continua da altura do usuario ($($rpos.B - $rpos.T))"
+            } else { Check $false 'janela: nao foi possivel medir a janela depois de redimensionar' }
             Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 3
             # 4) o mesmo app com o Windows no tema ESCURO: tela Discar e a lista do DTMF nas Configuracoes
             Set-ItemProperty -Path $tema -Name AppsUseLightTheme -Value 0 -Type DWord
@@ -480,18 +585,90 @@ jobs:
               Click ($r.R - 59) ($r.T + 31 + 26); Start-Sleep 2
               [W]::SetCursorPos($r.L + [int]($w * 0.4), $r.T + 31 + 59) | Out-Null; Start-Sleep 2; Shot '26b-tema-escuro-numeros-recentes' $p
               [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1
-              Click ($r.L + [int]($w * 0.27)) ($r.B - 59); Start-Sleep 3; Shot '26c-tema-escuro-microfone-aberto' $p
+              Click ($r.L + [int]($w * 0.27)) ($r.B - 53); Start-Sleep 3; Shot '26c-tema-escuro-microfone-aberto' $p
               [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1
               Click ($r.R - 29) ($r.T + 31 + 26); Start-Sleep 3; Shot '26d-tema-escuro-menu' $p
               Click ($r.L + [int]($w * 0.6)) ($r.T + 31 + 44 + 20); Start-Sleep 8; Shot '27-tema-escuro-configuracoes' $null
               DtmfShots $p '27b-tema-escuro'
             }
-            Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+            Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 3
             Set-ItemProperty -Path $tema -Name AppsUseLightTheme -Value 1 -Type DWord
-            Stop-Process -Id $srv.Id -Force -ErrorAction SilentlyContinue
+            # 5) IDIOMA com a conta configurada: Windows em ingles (tela principal, Contatos e Configuracoes em ingles)
+            #    e em frances (o app tem frances: textos do Linphone em frances, os nossos em ingles)
+            $p = RunIdioma 'run6' 'en-US' 'English' 'en_US' 35
+            Shot '28-idioma-windows-en-US-discar' $p
+            $viu = LogDoApp 'Abratel: app language'
+            Check ($viu -match 'app language English') "idioma: Windows en-US, com conta -> app em ingles ($viu) [como: $($script:idiomaComo['en-US'])]"
+            $r = Rect $p
+            if ($r) {
+              $w = $r.R - $r.L
+              [W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null; Start-Sleep 1
+              Click ($r.L + [int]($w * 0.5)) ($r.T + 31 + 60 + 15); Start-Sleep 4; Shot '28b-idioma-windows-en-US-contatos' $p
+              Click ($r.L + [int]($w * 0.84)) ($r.T + 31 + 60 + 15); Start-Sleep 4; Shot '28c-idioma-windows-en-US-historico' $p
+              Click ($r.L + [int]($w * 0.16)) ($r.T + 31 + 60 + 15); Start-Sleep 2
+              [System.Windows.Forms.SendKeys]::SendWait('4004{ENTER}'); Start-Sleep 9; Shot '28d-idioma-windows-en-US-em-chamada' $p
+              Btn $p 'Hang up' 0 0 | Out-Null; Start-Sleep 6
+              Click ($r.R - 29) ($r.T + 31 + 26); Start-Sleep 3; Shot '28e-idioma-windows-en-US-menu' $p
+              Click ($r.L + [int]($w * 0.6)) ($r.T + 31 + 44 + 20); Start-Sleep 8; Shot '28f-idioma-windows-en-US-configuracoes' $null
+            }
+            Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 3
+            $p = RunIdioma 'run7' 'fr-FR' 'fr' 'fr_FR' 35
+            Shot '29-idioma-windows-fr-FR-discar' $p
+            "idioma [fr-FR]: $(LogDoApp 'Abratel: app language') [como: $($script:idiomaComo['fr-FR'])]"
+            $r = Rect $p
+            if ($r) {
+              $w = $r.R - $r.L
+              [W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null; Start-Sleep 1
+              Click ($r.R - 29) ($r.T + 31 + 26); Start-Sleep 3
+              Click ($r.L + [int]($w * 0.6)) ($r.T + 31 + 44 + 20); Start-Sleep 8; Shot '29b-idioma-windows-fr-FR-configuracoes' $null
+            }
+            Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 3
+            # um idioma que o app nao tem (japones): tem de cair no ingles
+            $p = RunIdioma 'run8' 'ja-JP' 'English' 'ja_JP' 30
+            Shot '30-idioma-windows-ja-JP-discar-cai-no-ingles' $p
+            $viu = LogDoApp 'Abratel: app language'
+            Check ($viu -match 'app language English') "idioma: Windows ja-JP (o app nao tem) -> ingles ($viu) [como: $($script:idiomaComo['ja-JP'])]"
+            Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 3
+            Remove-Item Env:LINPHONE_FORCE_LANGUAGE -ErrorAction SilentlyContinue
+            SetLang 'pt-BR'   # o teste do instalador (passo seguinte) roda com o Windows em pt-BR
+            "idioma: como cada idioma foi aplicado: $(($script:idiomaComo.GetEnumerator() | ForEach-Object { "$($_.Key) = $($_.Value)" }) -join '; ')"
+            Stop-Process -Id $srv.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 1
             # o que os logs dizem
-            "--- servidor de mentira (SDP da oferta, tons RFC 2833 recebidos, contatos servidos)"
-            Get-Content shots\sip-fake.log -ErrorAction SilentlyContinue | Select-String 'telephone-event|rtpmap|RTP|HTTP' | ForEach-Object { $_.Line }
+            "--- servidor de mentira (SDP das ofertas, respostas, tons RFC 2833 recebidos, resumo de cada chamada, contatos servidos)"
+            Get-Content shots\sip-fake.log -ErrorAction SilentlyContinue | ForEach-Object { $_ }
+            $fake = @(Get-Content shots\sip-fake.log -ErrorAction SilentlyContinue)
+            $oferta = ($fake | Where-Object { $_ -match 'SDP da oferta: m=audio' } | Select-Object -First 1)
+            $mapas = (($fake | Where-Object { $_ -match 'SDP da oferta: a=rtpmap' } | Select-Object -First 12 | ForEach-Object { ($_ -replace '^.*a=rtpmap:', '') }) | Select-Object -Unique) -join ', '
+            "--- CODECS oferecidos (primeiro INVITE): $oferta  =>  $mapas"
+            Check ($mapas -match 'opus/48000/2') "SDP: a oferta tem Opus ($mapas)"
+            Check ($mapas -match 'telephone-event/48000' -and $mapas -match 'telephone-event/8000') "SDP: a oferta tem telephone-event/48000 e telephone-event/8000"
+            $ptOpus = if ($mapas -match '(\d+) opus/48000/2') { $Matches[1] } else { 'x' }
+            Check ($oferta -match "RTP/AVP $ptOpus 0 8 18 ") "SDP: ordem dos codecs Opus ($ptOpus), PCMU (0), PCMA (8), G729 (18), como o app Android :: $oferta"
+            function Resumo($modo, $destino) { $fake | Where-Object { $_ -match "RESUMO \[$([regex]::Escape($modo))\] destino=$destino " } }
+            $g711 = Resumo 'pcmu+tev8000' '4004' | Select-Object -First 1
+            Check ($g711 -match 'teclas RFC2833=512\*#8') "DTMF G.711 (PCMU + telephone-event/8000): chegaram 5 1 2 * # 8 ... :: $g711"
+            $o48 = Resumo 'opus+tev48000' '4848' | Select-Object -First 1
+            Check ($o48 -match 'teclas RFC2833=123;') "DTMF Opus + telephone-event/48000: chegaram 1 2 3 :: $o48"
+            $o8 = Resumo 'opus+tev8000' '4808' | Select-Object -First 1
+            Check ($o8 -match 'teclas RFC2833=456;') "DTMF Opus + SO telephone-event/8000 (PT da oferta): chegaram 4 5 6 :: $o8"
+            $o8a = Resumo 'opus+tev8000-pt101' '4801' | Select-Object -First 1
+            Check ($o8a -match 'teclas RFC2833=789;') "DTMF Opus + SO telephone-event/8000 como PT 101 (Asterisk 18): chegaram 7 8 9 :: $o8a"
+            $inv4801 = @($fake | Where-Object { $_ -match 'INVITE sip:4801@' }).Count
+            Check ($inv4801 -eq 3) "rediscar: 3 INVITEs para 4801 (1 do teste do Opus + 1 do botao verde apertado 2 vezes + 1 do Enter 2 vezes): $inv4801"
+            "--- migracao dos codecs (o linphonerc comecou com o Opus desligado, como o 6.2.5.6 / 6.2.5.7 deixavam)"
+            $codecs = @(); $sec = ''; $mime = ''
+            foreach ($l in (Get-Content $rc.FullName)) {
+              if ($l -match '^\[(.+)\]$') { $sec = $Matches[1] }
+              elseif ($sec -like 'audio_codec_*' -and $l -match '^mime=(.+)$') { $mime = $Matches[1] }
+              elseif ($sec -like 'audio_codec_*' -and $l -match '^enabled=(.+)$') { $codecs += "$mime=$($Matches[1])" }
+            }
+            "linphonerc: $($codecs -join ' ')  |  $((Select-String -Path $rc.FullName -Pattern 'abratel_codecs_rev' | ForEach-Object { $_.Line }) -join ' ')"
+            Check (($codecs -join ' ') -match '(?i)^opus=1') "migracao: Opus religado e em primeiro no linphonerc ($($codecs -join ' '))"
+            $vezes = @(Get-ChildItem "$env:LOCALAPPDATA\abratel-softphone" -Recurse -Filter *.log -ErrorAction SilentlyContinue | ForEach-Object { Select-String -Path $_.FullName -Pattern 'Abratel: audio codecs set once' }).Count
+            Check ($vezes -ge 1 -and $vezes -le 2) "migracao: feita uma vez por configuracao (1a execucao sem conta + linphonerc semeado; nao se repete nos reinicios): $vezes vez(es) no log"
+            "log do app: $(LogDoApp 'Abratel: audio codecs offered')"
+            "--- janela: tamanho com que abriu em cada execucao"
+            Select-String -Path shots\run*.out.log, shots\run*.err.log -Pattern 'Abratel\] janela' -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Filename): $($_.Line)" }
             "--- DTMF no app"
             Select-String -Path shots\run3.out.log, shots\run3.err.log -Pattern 'Send dtmf|Cannot send dtmf|Finished sending RFC2833' -ErrorAction SilentlyContinue | Select-Object -First 12 | ForEach-Object { $_.Line }
             "--- contatos da empresa: quando o app baixou a lista e por que"
@@ -507,6 +684,18 @@ jobs:
           Get-ChildItem "$env:LOCALAPPDATA\abratel-softphone" -Recurse -Filter *.log -ErrorAction SilentlyContinue | Select-Object -First 3 | ForEach-Object { Copy-Item $_.FullName "shots\app-$($_.Name)" }
           Get-ChildItem shots | ForEach-Object { "{0}  {1}" -f $_.Name, $_.Length }
 
+      # Atualizacao por cima: instala a versao publicada (anterior), abre o app e roda o instalador novo (em silencio
+      # e com as telas) com o app aberto. Usa a conta / atalhos / contatos que o teste de fumaca deixou no perfil.
+      - name: Teste do instalador (atualizar por cima da versao anterior)
+        if: success()
+        continue-on-error: true
+        timeout-minutes: 30
+        run: |
+          $n = (Select-String -Path CMakeLists.txt -Pattern 'set\(ABRATEL_BUILD "(\d+)"').Matches[0].Groups[1].Value
+          $novo = Get-ChildItem "out\AbratelPhone-*-win64.exe" | Select-Object -First 1
+          & .\.github\abratel-instalador-teste.ps1 -NovoInstalador $novo.FullName -VersaoNova "$env:APP_VERSION.$n"
+          Get-ChildItem shots | ForEach-Object { "{0}  {1}" -f $_.Name, $_.Length }
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -519,6 +708,20 @@ jobs:
       - name: Instalador presente?
         run: |
           if (-not (Get-ChildItem "out\AbratelPhone-*-win64.exe" -ErrorAction SilentlyContinue)) { throw "instalador nao foi gerado" }
+
+      # As conferencias dos dois testes (DTMF com Opus e com G.711, codecs da oferta, migracao, idioma, janela, rediscar,
+      # instalador): qualquer FALHOU, ou conferencia que nem chegou a rodar, deixa o run vermelho (os artifacts ja subiram).
+      - name: Conferencias
+        run: |
+          if (-not (Test-Path shots\conferencia.txt)) { throw "nenhuma conferencia rodou (shots\conferencia.txt nao existe)" }
+          $linhas = @(Get-Content shots\conferencia.txt -Encoding UTF8)
+          $linhas | ForEach-Object { $_ }
+          $falhas = @($linhas | Where-Object { $_ -match '^FALHOU' })
+          "{0} conferencia(s), {1} falha(s)" -f $linhas.Count, $falhas.Count
+          foreach ($precisa in 'DTMF G.711', 'DTMF Opus \+ telephone-event/48000', 'DTMF Opus \+ SO telephone-event/8000 \(PT da oferta\)', 'PT 101', 'SDP: a oferta tem Opus', 'migracao: Opus religado', 'idioma: Windows pt-BR', 'idioma: Windows en-US, com conta', 'janela: reabre do tamanho', 'rediscar:', 'instalador: depois do instalador silencioso', 'instalador: instalador com telas') {
+            if (-not ($linhas | Where-Object { $_ -match $precisa })) { $falhas += "nao rodou: $precisa"; "FALTOU a conferencia: $precisa" }
+          }
+          if ($falhas.Count -gt 0) { throw "conferencias com falha: $($falhas.Count)" }
 
       - uses: actions/upload-artifact@v4
         if: always()
