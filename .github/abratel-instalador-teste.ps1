@@ -24,10 +24,33 @@ public class WI {
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint d, UIntPtr e);
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
+  [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr h, int x, int y, int w, int hgt, bool repaint);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr h);
+  [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, System.Text.StringBuilder s, int n);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, System.Text.StringBuilder s, int n);
+  delegate bool EnumProc(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc f, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr p, EnumProc f, IntPtr l);
+  public static string Text(IntPtr h) { var s = new System.Text.StringBuilder(512); GetWindowText(h, s, 512); return s.ToString(); }
+  public static string Class(IntPtr h) { var s = new System.Text.StringBuilder(256); GetClassName(h, s, 256); return s.ToString(); }
+  // janelas de primeiro nivel, visiveis, de um processo
+  public static IntPtr[] Tops(int pid) {
+    var l = new System.Collections.Generic.List<IntPtr>();
+    EnumWindows((h, p) => { uint w; GetWindowThreadProcessId(h, out w); if (w == (uint)pid && IsWindowVisible(h)) l.Add(h); return true; }, IntPtr.Zero);
+    return l.ToArray();
+  }
+  // controles visiveis dentro de uma janela (todos os niveis)
+  public static IntPtr[] Kids(IntPtr top) {
+    var l = new System.Collections.Generic.List<IntPtr>();
+    EnumChildWindows(top, (h, p) => { if (IsWindowVisible(h)) l.Add(h); return true; }, IntPtr.Zero);
+    return l.ToArray();
+  }
 }
 "@
-Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
-$AE = [System.Windows.Automation.AutomationElement]
 
 function Check($ok, $texto) {
   $linha = "$(if ($ok) { 'OK     ' } else { 'FALHOU ' }) instalador: $texto"
@@ -152,48 +175,48 @@ Check (-not $sobra) "nenhum instalador / desinstalador ficou aberto esperando re
 # 3) instalador novo COM as telas, de novo com o app aberto (agora por cima da propria versao nova)
 "--- instalador novo com as telas, app aberto"
 if (-not (AppRodando)) { Start-Process (InstaladoExe).FullName | Out-Null; Start-Sleep 30 }
+# (o app fica "sempre visivel" por cima das outras janelas: minimizado, para as fotos mostrarem o instalador)
+$app = AppRodando
+if ($app) { $app.Refresh(); [WI]::ShowWindow($app.MainWindowHandle, 6) | Out-Null; Start-Sleep 1 }
 $i = Start-Process $NovoInstalador -PassThru
-$pagina = 0; $ultimo = ''; $perguntas = @(); $inicio = Get-Date; $semBotao = 0
-$avancar = 'Next >', 'I Agree', 'Install', 'Finish', 'Avançar >', 'Concordo', 'Instalar', 'Concluir', 'Terminar'
-$pergunta = 'OK', 'Yes', 'No', 'Retry', 'Sim', 'Não', 'Repetir'
+$pagina = 0; $perguntas = @(); $inicio = Get-Date; $diag = 0
+$avancar = 'Next >', 'I Agree', 'Install', 'Finish'
+$pergunta = 'OK', 'Yes', 'No', 'Retry', 'Abort', 'Ignore'
+# as janelas do instalador sao controles comuns do Windows (NSIS): acha-se o botao pelo texto e clica-se com BM_CLICK
 while (-not $i.HasExited -and ((Get-Date) - $inicio).TotalSeconds -lt 420) {
   Start-Sleep 2
-  $achou = $null; $janela = $null; $ehPergunta = $false; $textos = @()
-  try {
-    $cp = New-Object System.Windows.Automation.PropertyCondition($AE::ProcessIdProperty, $i.Id)
-    foreach ($t in $AE::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children, $cp)) {
-      $bs = $t.FindAll([System.Windows.Automation.TreeScope]::Descendants, (New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)))
-      $nomes = @($bs | ForEach-Object { $_.Current.Name })
-      $temAvancar = @($nomes | Where-Object { $avancar -contains $_ }).Count -gt 0
-      foreach ($b in $bs) {
-        if (-not $b.Current.IsEnabled) { continue }
-        if ($avancar -contains $b.Current.Name) { $achou = $b; $janela = $t; break }
-        if (-not $temAvancar -and $pergunta -contains $b.Current.Name) { $achou = $b; $janela = $t; $ehPergunta = $true; break }
-      }
-      if ($achou) {
-        $textos = @($janela.FindAll([System.Windows.Automation.TreeScope]::Descendants, (New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, [System.Windows.Automation.ControlType]::Text))) | ForEach-Object { $_.Current.Name } | Where-Object { $_ } | Select-Object -First 3)
-        break
-      }
+  $achou = [IntPtr]::Zero; $janela = [IntPtr]::Zero; $ehPergunta = $false; $nome = ''; $textos = @()
+  foreach ($t in [WI]::Tops($i.Id)) {
+    $kids = [WI]::Kids($t)
+    $botoes = @($kids | Where-Object { [WI]::Class($_) -eq 'Button' })
+    $nomes = @($botoes | ForEach-Object { ([WI]::Text($_) -replace '&', '') })
+    $temAvancar = @($nomes | Where-Object { $avancar -contains $_ }).Count -gt 0
+    foreach ($b in $botoes) {
+      $n = ([WI]::Text($b) -replace '&', '')
+      if ($avancar -contains $n) { if ([WI]::IsWindowEnabled($b)) { $achou = $b; $janela = $t; $nome = $n }; break }
+      if (-not $temAvancar -and $pergunta -contains $n) { $achou = $b; $janela = $t; $nome = $n; $ehPergunta = $true; break }
     }
-  } catch { "UIA: $_" }
-  if (-not $achou) { $semBotao++; continue }
-  $titulo = $janela.Current.Name
-  $chave = "$titulo|$($achou.Current.Name)|$($textos -join '|')"
-  if ($chave -eq $ultimo) { continue }   # a mesma pagina ainda (o clique esta fazendo efeito)
-  $ultimo = $chave
-  $pagina++
-  $hwnd = [IntPtr]$janela.Current.NativeWindowHandle
-  [WI]::SetForegroundWindow($hwnd) | Out-Null; Start-Sleep 1
-  $rotulo = ($achou.Current.Name -replace '[^A-Za-z]', '')
-  if ($ehPergunta) {
-    $perguntas += "${titulo}: $($textos -join ' / ') [$($achou.Current.Name)]"
-    Shot ("A3-instalador-{0:d2}-PERGUNTA-{1}" -f $pagina, $rotulo) $hwnd
-  } else {
-    Shot ("A3-instalador-{0:d2}-pagina-botao-{1}" -f $pagina, $rotulo) $hwnd
+    if ($achou -ne [IntPtr]::Zero) {
+      $textos = @($kids | Where-Object { [WI]::Class($_) -match 'Static|RichEdit' } | ForEach-Object { ([WI]::Text($_) -replace '\s+', ' ').Trim() } | Where-Object { $_.Length -gt 3 } | Select-Object -First 3)
+      break
+    }
+    if ($diag -lt 3 -and $nomes.Count -gt 0) { $diag++; "instalador (esperando): janela '$([WI]::Text($t))' botoes: $($nomes -join ' | ')" }
   }
-  "instalador, tela ${pagina}: '$titulo' botao '$($achou.Current.Name)' textos: $($textos -join ' / ')"
-  $r = $achou.Current.BoundingRectangle
-  Click ([int]($r.X + $r.Width / 2)) ([int]($r.Y + $r.Height / 2))
+  if ($achou -eq [IntPtr]::Zero) { continue }
+  $pagina++
+  [WI]::SetForegroundWindow($janela) | Out-Null; Start-Sleep 1
+  $rotulo = ($nome -replace '[^A-Za-z]', '')
+  $titulo = [WI]::Text($janela)
+  if ($ehPergunta) {
+    $perguntas += "${titulo}: $($textos -join ' / ') [$nome]"
+    Shot ("A3-instalador-{0:d2}-PERGUNTA-{1}" -f $pagina, $rotulo) $janela
+  } else {
+    Shot ("A3-instalador-{0:d2}-pagina-botao-{1}" -f $pagina, $rotulo) $janela
+  }
+  "instalador, tela ${pagina}: '$titulo' botao '$nome' textos: $($textos -join ' / ')"
+  [WI]::SendMessage($achou, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null   # BM_CLICK
+  Start-Sleep 2
+  if ($pagina -gt 12) { "instalador: telas demais, parando"; break }
 }
 $terminou = $i.HasExited
 if (-not $terminou) { Shot 'A3-instalador-com-telas-travado' $null; Stop-Process -Id $i.Id -Force -ErrorAction SilentlyContinue }

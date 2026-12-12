@@ -509,9 +509,9 @@ Item {
 			return
 		}
 		rememberNumber(number)
-		dialedAt = Date.now()
 		UtilsCpp.createCall(number)
 		numberBox.editText = ""
+		dialedAt = Date.now()
 	}
 	// History: conversation time ("2:14", "1:02:05") or, when nobody talked, what happened
 	function formatDuration(seconds) {
@@ -943,7 +943,15 @@ Item {
 				font.weight: 500
 				//: "Número"
 				Accessible.name: qsTr("abratel_number_accessible_name")
-				onAccepted: mainItem.callOrRedial()
+				// Enter calls (or brings the last number back) whether the typing cursor is in the field or the focus
+				// stayed on the combo itself, which is what happens after the list of recent numbers is opened and
+				// closed: there Enter used to do nothing
+				Keys.onReturnPressed: mainItem.callOrRedial()
+				Keys.onEnterPressed: mainItem.callOrRedial()
+				Connections {
+					target: numberBox.popup
+					function onClosed() { numberField.forceActiveFocus() }
+				}
 				onActivated: (index) => { editText = mainItem.recentList[index] }
 				popup.popupType: Control.Popup.Item
 				// list of the recent numbers with fixed colours (the default row of the style writes the highlighted

@@ -332,9 +332,10 @@ jobs:
           # preferencia de idioma de exibicao; se o Qt nao enxergar a troca neste runner (sem pacote de idioma instalado),
           # a execucao e repetida com LINPHONE_FORCE_LANGUAGE, que o app tambem obedece - e isso fica escrito no log.
           function SetLang($lang) {
-            try { Set-WinUserLanguageList -LanguageList $lang -Force -ErrorAction Stop } catch { Write-Host "Set-WinUserLanguageList $lang falhou: $_" }
+            # (pelo Windows PowerShell 5.1: no PowerShell 7 o Set-WinUserLanguageList nao aceita a lista - run 48907018392)
+            $saida = & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -Command "Set-WinUserLanguageList -LanguageList '$lang' -Force; (Get-WinUserLanguageList | ForEach-Object { `$_.LanguageTag }) -join ', '" 2>&1
+            Write-Host "Set-WinUserLanguageList ${lang}: $saida"
             try { Set-ItemProperty -Path 'HKCU:\Control Panel\Desktop' -Name PreferredUILanguages -Value @($lang) -Type MultiString -ErrorAction Stop } catch { Write-Host "PreferredUILanguages: $_" }
-            Write-Host "idioma do Windows agora: lista do usuario = $((Get-WinUserLanguageList | ForEach-Object { $_.LanguageTag }) -join ', ')"
           }
           $script:idiomaComo = @{}
           function RunIdioma($tag, $lang, $esperado, $forcar, $wait) {
@@ -343,8 +344,9 @@ jobs:
             $p = Run $tag $wait
             $viu = LogDoApp 'Abratel: app language'
             Write-Host "idioma [$tag, Windows $lang]: $viu"
-            if ($viu -match "app language $esperado") { $script:idiomaComo[$lang] = 'idioma do Windows'; return $p }
-            Write-Host "::warning::idioma: com o Windows em $lang o app NAO mostrou '$esperado' pela lista de idiomas do usuario; repetindo com LINPHONE_FORCE_LANGUAGE=$forcar"
+            # so vale como "idioma do Windows" se o app enxergou esse idioma na lista do sistema
+            if ($viu -match "app language $esperado" -and $viu -match "system languages: [^;]*$lang") { $script:idiomaComo[$lang] = 'idioma do Windows'; return $p }
+            Write-Host "::warning::idioma: o app nao enxergou $lang na lista de idiomas do Windows deste runner (sem pacote de idioma); repetindo com LINPHONE_FORCE_LANGUAGE=$forcar"
             Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 3
             $env:LINPHONE_FORCE_LANGUAGE = $forcar
             $p = Run "$tag-forcado" $wait
@@ -352,7 +354,7 @@ jobs:
             $script:idiomaComo[$lang] = "LINPHONE_FORCE_LANGUAGE=$forcar"
             return $p
           }
-          "idioma do runner: lista do usuario = $((Get-WinUserLanguageList | ForEach-Object { $_.LanguageTag }) -join ', '); exibicao = $((Get-UICulture).Name); formato = $((Get-Culture).Name)"
+          "idioma do runner: exibicao = $((Get-UICulture).Name); formato = $((Get-Culture).Name)"
           # 0) primeira execucao com o Windows como o runner vem (en-US): a tela de ativacao tem de sair em INGLES
           $p = Run 'run0' 45
           Shot '0-idioma-windows-en-US-ativacao' $p
@@ -594,7 +596,7 @@ jobs:
             Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 3
             Set-ItemProperty -Path $tema -Name AppsUseLightTheme -Value 1 -Type DWord
             # 5) IDIOMA com a conta configurada: Windows em ingles (tela principal, Contatos e Configuracoes em ingles)
-            #    e em frances (o app tem frances: textos do Linphone em frances, os nossos em ingles)
+            #    e em frances (que o app nao traz: cai no ingles)
             $p = RunIdioma 'run6' 'en-US' 'English' 'en_US' 35
             Shot '28-idioma-windows-en-US-discar' $p
             $viu = LogDoApp 'Abratel: app language'
@@ -612,22 +614,11 @@ jobs:
               Click ($r.L + [int]($w * 0.6)) ($r.T + 31 + 44 + 20); Start-Sleep 8; Shot '28f-idioma-windows-en-US-configuracoes' $null
             }
             Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 3
-            $p = RunIdioma 'run7' 'fr-FR' 'fr' 'fr_FR' 35
-            Shot '29-idioma-windows-fr-FR-discar' $p
-            "idioma [fr-FR]: $(LogDoApp 'Abratel: app language') [como: $($script:idiomaComo['fr-FR'])]"
-            $r = Rect $p
-            if ($r) {
-              $w = $r.R - $r.L
-              [W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null; Start-Sleep 1
-              Click ($r.R - 29) ($r.T + 31 + 26); Start-Sleep 3
-              Click ($r.L + [int]($w * 0.6)) ($r.T + 31 + 44 + 20); Start-Sleep 8; Shot '29b-idioma-windows-fr-FR-configuracoes' $null
-            }
-            Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 3
-            # um idioma que o app nao tem (japones): tem de cair no ingles
-            $p = RunIdioma 'run8' 'ja-JP' 'English' 'ja_JP' 30
-            Shot '30-idioma-windows-ja-JP-discar-cai-no-ingles' $p
+            # um idioma que o app nao traz (frances; o app so leva portugues do Brasil e ingles): tem de cair no ingles
+            $p = RunIdioma 'run7' 'fr-FR' 'English' 'fr_FR' 35
+            Shot '29-idioma-windows-fr-FR-discar-cai-no-ingles' $p
             $viu = LogDoApp 'Abratel: app language'
-            Check ($viu -match 'app language English') "idioma: Windows ja-JP (o app nao tem) -> ingles ($viu) [como: $($script:idiomaComo['ja-JP'])]"
+            Check ($viu -match 'app language English' -and $viu -match 'system languages: [^;]*fr') "idioma: Windows fr-FR (o app nao tem) -> ingles ($viu) [como: $($script:idiomaComo['fr-FR'])]"
             Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 3
             Remove-Item Env:LINPHONE_FORCE_LANGUAGE -ErrorAction SilentlyContinue
             SetLang 'pt-BR'   # o teste do instalador (passo seguinte) roda com o Windows em pt-BR
