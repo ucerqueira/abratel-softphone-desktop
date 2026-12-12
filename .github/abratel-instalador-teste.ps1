@@ -29,6 +29,7 @@ public class WI {
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
   [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr h);
   [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, System.Text.StringBuilder s, int n);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, System.Text.StringBuilder s, int n);
@@ -179,7 +180,7 @@ if (-not (AppRodando)) { Start-Process (InstaladoExe).FullName | Out-Null; Start
 $app = AppRodando
 if ($app) { $app.Refresh(); [WI]::ShowWindow($app.MainWindowHandle, 6) | Out-Null; Start-Sleep 1 }
 $i = Start-Process $NovoInstalador -PassThru
-$pagina = 0; $perguntas = @(); $inicio = Get-Date; $diag = 0
+$pagina = 0; $perguntas = @(); $inicio = Get-Date; $diag = 0; $semBotao = 0; $diag2 = 0
 $avancar = 'Next >', 'I Agree', 'Install', 'Finish'
 $pergunta = 'OK', 'Yes', 'No', 'Retry', 'Abort', 'Ignore'
 # as janelas do instalador sao controles comuns do Windows (NSIS): acha-se o botao pelo texto e clica-se com BM_CLICK
@@ -202,7 +203,19 @@ while (-not $i.HasExited -and ((Get-Date) - $inicio).TotalSeconds -lt 420) {
     }
     if ($diag -lt 3 -and $nomes.Count -gt 0) { $diag++; "instalador (esperando): janela '$([WI]::Text($t))' botoes: $($nomes -join ' | ')" }
   }
-  if ($achou -eq [IntPtr]::Zero) { continue }
+  if ($achou -eq [IntPtr]::Zero) {
+    $semBotao++
+    if ($semBotao % 15 -eq 0 -and $diag2 -lt 6) {
+      $diag2++
+      foreach ($t in [WI]::Tops($i.Id)) {
+        $d = @([WI]::Kids($t) | ForEach-Object { "$([WI]::Class($_)):'$(([WI]::Text($_) -replace '\s+', ' '))'" } | Select-Object -First 14)
+        "instalador (sem botao ha $($semBotao * 2) s): janela '$([WI]::Text($t))' [$([WI]::Class($t))] -> $($d -join ' ; ')"
+      }
+      Shot ("A3-instalador-esperando-{0:d2}" -f $diag2) $null
+    }
+    continue
+  }
+  $semBotao = 0
   $pagina++
   [WI]::SetForegroundWindow($janela) | Out-Null; Start-Sleep 1
   $rotulo = ($nome -replace '[^A-Za-z]', '')
@@ -214,7 +227,8 @@ while (-not $i.HasExited -and ((Get-Date) - $inicio).TotalSeconds -lt 420) {
     Shot ("A3-instalador-{0:d2}-pagina-botao-{1}" -f $pagina, $rotulo) $janela
   }
   "instalador, tela ${pagina}: '$titulo' botao '$nome' textos: $($textos -join ' / ')"
-  [WI]::SendMessage($achou, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null   # BM_CLICK
+  # PostMessage (nao SendMessage): se o clique abrir uma caixa de pergunta, o SendMessage so voltaria quando ela fechasse
+  [WI]::PostMessage($achou, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null   # BM_CLICK
   Start-Sleep 2
   if ($pagina -gt 12) { "instalador: telas demais, parando"; break }
 }

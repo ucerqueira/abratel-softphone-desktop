@@ -1,0 +1,32 @@
+# Diagnostico: roda SO o teste do instalador (por cima da versao anterior) com o instalador de um run ja feito.
+name: Abratel instalador (so o teste)
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: run do "Abratel Windows" de onde vem o instalador
+        required: true
+      versao:
+        description: versao esperada (ex. 6.2.5.8)
+        required: true
+jobs:
+  teste:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { submodules: false }
+      - name: Baixa o instalador do run
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: gh run download ${{ inputs.run_id }} -R ${{ github.repository }} -n abratel-phone-windows -D out
+      - name: Teste do instalador
+        timeout-minutes: 25
+        run: |
+          Get-ChildItem out -Recurse | ForEach-Object { "{0}  {1}" -f $_.FullName, $_.Length }
+          New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\abratel-softphone" | Out-Null
+          Set-Content "$env:LOCALAPPDATA\abratel-softphone\linphonerc" "[sip]`nguess_hostname=1" -Encoding ASCII
+          $novo = Get-ChildItem out -Recurse -Filter *.exe | Select-Object -First 1
+          & .\.github\abratel-instalador-teste.ps1 -NovoInstalador $novo.FullName -VersaoNova "${{ inputs.versao }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: telas-instalador, path: "shots/*", if-no-files-found: ignore, retention-days: 7 }
