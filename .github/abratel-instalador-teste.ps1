@@ -228,7 +228,10 @@ while (-not $i.HasExited -and ((Get-Date) - $inicio).TotalSeconds -lt 420) {
   }
   "instalador, tela ${pagina}: '$titulo' botao '$nome' textos: $($textos -join ' / ')"
   # PostMessage (nao SendMessage): se o clique abrir uma caixa de pergunta, o SendMessage so voltaria quando ela fechasse
-  [WI]::PostMessage($achou, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null   # BM_CLICK
+  # clique de verdade (mouse), como o usuario: na pagina "Start Menu" (plugin do NSIS) o BM_CLICK no "Install" nao avanca
+  $rb = New-Object WI+RECT
+  if ([WI]::GetWindowRect($achou, [ref]$rb) -and ($rb.R - $rb.L) -gt 10) { Click ([int](($rb.L + $rb.R) / 2)) ([int](($rb.T + $rb.B) / 2)) }
+  else { [WI]::PostMessage($achou, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null }
   Start-Sleep 2
   if ($pagina -gt 12) { "instalador: telas demais, parando"; break }
 }
