@@ -35,13 +35,22 @@ jobs:
 
       - name: Submodulo linphone-sdk (historico sem blobs, para o git describe funcionar)
         run: |
-          # o GitLab do Linphone as vezes responde 500 num dos submodulos: repete (o que ja veio nao baixa de novo)
-          foreach ($t in 1..4) {
-            git submodule update --init --recursive --filter=blob:none --jobs 4 external/linphone-sdk
-            if ($LASTEXITCODE -eq 0) { break }
-            Write-Host "submodule update falhou (tentativa $t de 4)"; Start-Sleep -Seconds (30 * $t)
+          # o GitLab do Linphone as vezes responde 500 no meio do download: repete ate 6 vezes. A partir da 2a
+          # usa --force, porque um submodulo pode ficar clonado mas com a pasta vazia (foi o caso do speex), e
+          # so aceita quando nenhum submodulo tem arquivo faltando.
+          $ok = $false
+          foreach ($t in 1..6) {
+            if ($t -eq 1) { git submodule update --init --recursive --filter=blob:none --jobs 4 external/linphone-sdk }
+            else { git submodule update --init --recursive --force --filter=blob:none --jobs 2 external/linphone-sdk }
+            if ($LASTEXITCODE -eq 0) {
+              $sujo = git -C external/linphone-sdk submodule foreach --recursive --quiet 'git diff --quiet HEAD || echo SUJO:$displaypath'
+              $falta = git -C external/linphone-sdk submodule status --recursive | Select-String '^[-+U]'
+              if (-not $sujo -and -not $falta -and (Test-Path external/linphone-sdk/external/speex/CMakeLists.txt)) { $ok = $true; break }
+              Write-Host "submodulos incompletos (tentativa $t de 6): $sujo $falta"
+            } else { Write-Host "submodule update falhou (tentativa $t de 6)" }
+            Start-Sleep -Seconds (30 * $t)
           }
-          if ($LASTEXITCODE -ne 0) { throw "submodule update falhou" }
+          if (-not $ok) { throw "submodule update falhou" }
           git -C external/linphone-sdk describe
           Get-PSDrive -PSProvider FileSystem | Format-Table Name, @{n='FreeGB';e={[math]::Round($_.Free/1GB,1)}}
 
