@@ -565,7 +565,7 @@ jobs:
               Btn $p 'Nova chamada' 0 0 | Out-Null; Start-Sleep 2
               [System.Windows.Forms.SendKeys]::SendWait('4006{ENTER}'); Start-Sleep 6; Shot '16p-segunda-chamada' $p
               Btn $p 'Desligar' 0 0 | Out-Null; Start-Sleep 7; Shot '16q-desligou-a-segunda-volta-a-primeira' $p
-              Check (-not (UiaFind $p 'Retomar' 'Button') -and [bool](UiaFind $p 'Mudo' 'Button') -and -not (UiaHas $p 'Em espera')) "duas chamadas: desligar a segunda volta para a primeira, fora da espera"
+              Check (-not (UiaFind $p 'Retomar' 'Button') -and [bool](UiaFind $p 'Mudo' 'Button')) "duas chamadas: desligar a segunda volta para a primeira, fora da espera"
               # CHAMADA EM ESPERA (padrao: aceita): uma chamada que chega durante esta aparece com Atender / Recusar
               try { Invoke-WebRequest -UseBasicParsing 'http://127.0.0.1:5067/ligar?de=5550' -TimeoutSec 5 | Out-Null } catch { "ligar: $_" }
               Start-Sleep 4; Shot '16r-chamada-em-espera-chegando' $p

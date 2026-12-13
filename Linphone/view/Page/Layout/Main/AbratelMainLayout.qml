@@ -3468,7 +3468,6 @@ Item {
 								Text {
 									Layout.fillWidth: true
 									//: "Na conferência"
-									Accessible.name: text
 									text: card.inConf ? qsTr("abratel_call_in_conference") + "  ·  " + UtilsCpp.formatElapsedTime(card.call.core.duration) : mainItem.callStateText(card.call)
 									color: card.held ? mainItem.cBrand : mainItem.cMuted
 									font.pixelSize: 11
@@ -3530,7 +3529,6 @@ Item {
 								Text {
 									anchors.verticalCenter: parent.verticalCenter
 									text: mainItem.callStateText(card.call)
-									Accessible.name: text
 									color: card.incoming ? mainItem.cBrand : mainItem.cMuted
 									font.pixelSize: 13
 									font.weight: 500
