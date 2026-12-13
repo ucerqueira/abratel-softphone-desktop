@@ -40,6 +40,19 @@ import time
 HOST, PORT = "127.0.0.1", 5066
 sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 sock.bind((HOST, PORT))
+
+
+def sem_reset(sk):
+    # Windows: um "porta inalcancavel" (ICMP) de um envio UDP faz o PROXIMO recvfrom levantar ConnectionResetError
+    # (WinError 10054) e derrubava o servidor; desliga isso (SIO_UDP_CONNRESET) e o laco ainda ignora o erro
+    if hasattr(socket, "SIO_UDP_CONNRESET"):
+        try:
+            sk.ioctl(socket.SIO_UDP_CONNRESET, False)
+        except (OSError, ValueError):
+            pass
+
+
+sem_reset(sock)
 print("sip-fake ouvindo em %s:%d" % (HOST, PORT), flush=True)
 
 
@@ -157,9 +170,13 @@ RTP_SOCKS = {}
 def rtp_listener(port):
     rtp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     rtp.bind((HOST, port))
+    sem_reset(rtp)
     RTP_SOCKS[port] = rtp
     while True:
-        data, _ = rtp.recvfrom(4096)
+        try:
+            data, _ = rtp.recvfrom(4096)
+        except (ConnectionResetError, OSError):
+            continue
         st = estado.get(port)
         if st is None or len(data) < 12 or (data[0] >> 6) != 2:
             continue
@@ -380,7 +397,10 @@ def answer_invite(addr, lines, text, first):
 
 
 while True:
-    data, addr = sock.recvfrom(65535)
+    try:
+        data, addr = sock.recvfrom(65535)
+    except ConnectionResetError:
+        continue
     text = data.decode(errors="replace")
     if not text.strip():
         continue
