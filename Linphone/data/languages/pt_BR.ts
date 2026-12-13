@@ -8307,6 +8307,18 @@ Failed to create 1-1 conversation with %1 !</extracomment>
 <context>
     <name>AbratelMainLayout</name>
     <message>
+        <source>abratel_resend_button</source>
+        <translation>Receber nova configuração por e-mail</translation>
+    </message>
+    <message>
+        <source>abratel_resend_no_key</source>
+        <translation>Esta ativação não tem a chave do suporte: renove a ativação pelo portal.</translation>
+    </message>
+    <message>
+        <source>abratel_resend_sent</source>
+        <translation>Enviamos a nova configuração para %1 (e-mail cadastrado da empresa). Abra o e-mail neste computador e siga as instruções.</translation>
+    </message>
+    <message>
         <source>abratel_call_hangup_this</source>
         <translation>Encerrar esta chamada</translation>
     </message>

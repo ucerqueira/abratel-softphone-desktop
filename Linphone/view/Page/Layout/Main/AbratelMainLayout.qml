@@ -154,6 +154,56 @@ Item {
 		onTriggered: if (!mainItem.reconnecting && mainItem.account && mainItem.account.core) mainItem.account.core.lSetRegisterEnabled(true)
 	}
 
+	// --- "Receber nova configuração por e-mail": the portal sends a new activation to the e-mail the company has
+	//     registered (the app never sends an address). Without the support key: the portal link instead. ---
+	property bool resendSending: false
+	property string resendResult: ""
+	property bool resendIsError: false
+	property bool resendOfferPortal: false
+	function requestNewConfig() {
+		if (resendSending)
+			return
+		var d = UtilsCpp.abratelSupportData(false)
+		resendOfferPortal = false
+		if (!d.chave || String(d.chave).length === 0) {
+			//: "Esta ativação não tem a chave do suporte: renove a ativação pelo portal."
+			resendResult = qsTr("abratel_resend_no_key")
+			resendIsError = true
+			resendOfferPortal = true
+			return
+		}
+		var url = d.url && String(d.url).length > 0 ? String(d.url).replace(/\/app\/suporte\/?$/, "/app/reenviar") : "https://portal.abratel.com.br/app/reenviar"
+		resendSending = true
+		resendResult = ""
+		console.info("[Abratel] nova configuração por e-mail: pedindo ao portal")
+		var xhr = new XMLHttpRequest()
+		xhr.onreadystatechange = function () {
+			if (xhr.readyState !== XMLHttpRequest.DONE)
+				return
+			mainItem.resendSending = false
+			var r = null
+			try {
+				r = JSON.parse(xhr.responseText)
+			} catch (e) {
+			}
+			console.info("[Abratel] nova configuração por e-mail: HTTP " + xhr.status + (r && r.ok ? ", enviada" : ""))
+			if (r && r.ok === true) {
+				//: "Enviamos a nova configuração para %1 (e-mail cadastrado da empresa). Abra o e-mail neste computador e siga as instruções."
+				mainItem.resendResult = qsTr("abratel_resend_sent").arg(String(r.email || ""))
+				mainItem.resendIsError = false
+			} else {
+				mainItem.resendIsError = true
+				mainItem.resendResult = r && r.erro ? String(r.erro)
+										: qsTr("abratel_support_failed").arg(xhr.status > 0 ? "HTTP " + xhr.status : qsTr("abratel_support_no_network"))
+				mainItem.resendOfferPortal = xhr.status === 401 || xhr.status === 403
+			}
+		}
+		xhr.open("POST", url)
+		xhr.setRequestHeader("Content-Type", "application/json")
+		xhr.setRequestHeader("Accept", "application/json")
+		xhr.send(JSON.stringify({ chave: d.chave, plataforma: "windows" }))
+	}
+
 	// --- Calls ---
 	CallProxy {
 		id: callsModel
@@ -1182,6 +1232,38 @@ Item {
 		}
 	}
 
+	// "Receber nova configuração por e-mail" with its result (Suporte, contacts notice, Contas)
+	component ResendBox: ColumnLayout {
+		spacing: 4
+		FlatButton {
+			Layout.fillWidth: true
+			Layout.preferredHeight: 28
+			enabled: !mainItem.resendSending
+			//: "Receber nova configuração por e-mail"
+			label: qsTr("abratel_resend_button")
+			labelSize: 11
+			onClicked: mainItem.requestNewConfig()
+		}
+		Text {
+			objectName: "resendResult"
+			visible: mainItem.resendSending || mainItem.resendResult.length > 0
+			Layout.fillWidth: true
+			text: mainItem.resendSending ? qsTr("abratel_support_sending") : mainItem.resendResult
+			Accessible.name: text
+			color: mainItem.resendIsError && !mainItem.resendSending ? mainItem.cRed : mainItem.cGreen
+			font.pixelSize: 11
+			font.weight: 600
+			wrapMode: Text.WordWrap
+		}
+		FlatButton {
+			visible: mainItem.resendOfferPortal
+			Layout.fillWidth: true
+			Layout.preferredHeight: 28
+			label: qsTr("abratel_open_portal")
+			onClicked: Qt.openUrlExternally(mainItem.portalLink)
+		}
+	}
+
 	// Live level of the microphone / speaker during a call: icon + bar that moves with the volume
 	component LevelMeter: RowLayout {
 		id: meter
@@ -2011,6 +2093,9 @@ Item {
 									label: qsTr("abratel_open_portal")
 									onClicked: Qt.openUrlExternally(mainItem.portalLink)
 								}
+								ResendBox {
+									Layout.fillWidth: true
+								}
 							}
 						}
 						ListView {
@@ -2597,6 +2682,10 @@ Item {
 						visible: accountsPanel.adding
 						Layout.fillHeight: true
 					}
+					ResendBox {
+						visible: !accountsPanel.adding
+						Layout.fillWidth: true
+					}
 					RowLayout {
 						Layout.fillWidth: true
 						Layout.fillHeight: false
@@ -3116,6 +3205,9 @@ Item {
 							//: "Renovar a ativação no portal"
 							label: qsTr("abratel_support_renew")
 							onClicked: Qt.openUrlExternally(mainItem.portalLink)
+						}
+						ResendBox {
+							Layout.fillWidth: true
 						}
 						RowLayout {
 							Layout.fillWidth: true

@@ -748,6 +748,11 @@ jobs:
               [W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null; Start-Sleep 1
               Btn $p 'Contatos' ($r.L + [int]($w * 0.5)) ($r.T + 31 + 60 + 15) 'TabItem' | Out-Null; Start-Sleep 4; Shot '30-contatos-lista-nao-configurada' $p
               Check ([bool](UiaHas $p 'Lista de contatos da empresa n*o configurada') -and [bool](UiaFind $p 'Abrir o portal' 'Button')) "contatos: sem abratel_contacts_url aparece 'Lista de contatos da empresa nao configurada' com o botao do portal"
+              # "Receber nova configuracao por e-mail" (servidor de mentira, nunca o portal): so chave + plataforma
+              Btn $p 'Receber nova configuração por e-mail' 0 0 | Out-Null; Start-Sleep 4; Shot '30b-nova-configuracao-por-email' $p
+              $ree = @(Select-String -Path shots\sip-fake.log -Pattern 'REENVIO pedido' | ForEach-Object { $_.Line }) | Select-Object -Last 1
+              $reeT = UiaHas $p 'Enviamos a nova configura*@exemplo.com.br*'
+              Check ($ree -match 'chave=sim plataforma=windows campos=chave,plataforma$' -and [bool]$reeT) "nova configuracao por e-mail: pede so com chave + plataforma e mostra o e-mail mascarado ($ree | $reeT)"
               Btn $p 'Discar' ($r.L + [int]($w * 0.16)) ($r.T + 31 + 60 + 15) 'TabItem' | Out-Null; Start-Sleep 2
               Click ($r.R - 29) ($r.T + 31 + 26); Start-Sleep 3
               Btn $p 'Suporte' 0 0 'MenuItem' | Out-Null; Start-Sleep 3; Shot '31-suporte-formulario' $p

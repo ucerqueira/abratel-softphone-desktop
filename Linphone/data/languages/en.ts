@@ -9301,6 +9301,18 @@ Error in the chat</extracomment>
 <context>
     <name>AbratelMainLayout</name>
     <message>
+        <source>abratel_resend_button</source>
+        <translation>Get a new configuration by e-mail</translation>
+    </message>
+    <message>
+        <source>abratel_resend_no_key</source>
+        <translation>This activation has no support key: renew the activation in the portal.</translation>
+    </message>
+    <message>
+        <source>abratel_resend_sent</source>
+        <translation>We sent the new configuration to %1 (the company's registered e-mail). Open the e-mail on this computer and follow the instructions.</translation>
+    </message>
+    <message>
         <source>abratel_call_hangup_this</source>
         <translation>End this call</translation>
     </message>

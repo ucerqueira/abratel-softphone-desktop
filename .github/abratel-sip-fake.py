@@ -22,6 +22,7 @@ A lista de contatos pede atualizacao a cada 60 s ("atualizar_seg") e MUDA sozinh
 Tambem (6.2.5.9):
   POST /app/suporte   recebe o formulario de Suporte do app (suporte_url do teste), confere os anexos (linphonerc sem a
                       senha semeada, log.gz que descompacta) e responde {"numero": "CI-4242"}.
+  POST /app/reenviar  "Receber nova configuracao por e-mail" (mock: nunca o portal de verdade); responde ok + e-mail
   GET  /ligar?de=N    o servidor LIGA para o ramal 928 (INVITE para o Contact do REGISTER) e mostra a resposta do app
                       (180 = chamada em espera aceita; 486 = ocupado, chamada em espera desligada).
 """
@@ -63,6 +64,20 @@ class Contatos(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         n = int(self.headers.get("Content-Length") or 0)
         raw = self.rfile.read(n)
+        if self.path.startswith("/app/reenviar"):
+            try:
+                d = json.loads(raw.decode("utf-8"))
+            except Exception:
+                d = {}
+            print(time.strftime("%H:%M:%S"), "REENVIO pedido: chave=%s plataforma=%s campos=%s" % (
+                "sim" if d.get("chave") else "NAO", d.get("plataforma"), ",".join(sorted(d.keys()))), flush=True)
+            body = json.dumps({"ok": True, "email": "u***@exemplo.com.br"}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         resposta = {"numero": "CI-4242"}
         try:
             d = json.loads(raw.decode("utf-8"))
