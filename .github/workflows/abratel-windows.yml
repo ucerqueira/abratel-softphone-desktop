@@ -338,6 +338,13 @@ jobs:
             return $null
           }
           "Tela: $([System.Windows.Forms.SystemInformation]::VirtualScreen)"
+          # se o app cair, o Windows grava um minidump (analisado com o cdb no fim deste passo)
+          New-Item -ItemType Directory -Force shots\dumps | Out-Null
+          $wer = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\abratel-softphone.exe'
+          New-Item -Path $wer -Force | Out-Null
+          New-ItemProperty -Path $wer -Name DumpFolder -Value (Resolve-Path shots\dumps).Path -PropertyType ExpandString -Force | Out-Null
+          New-ItemProperty -Path $wer -Name DumpType -Value 1 -PropertyType DWord -Force | Out-Null
+          New-ItemProperty -Path $wer -Name DumpCount -Value 4 -PropertyType DWord -Force | Out-Null
           # tema CLARO do Windows para os aplicativos (o do usuario); no fim ha uma execucao no tema escuro
           $tema = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
           New-Item -Path $tema -Force | Out-Null
@@ -814,6 +821,17 @@ jobs:
             Get-ChildItem "$env:USERPROFILE\Documents" -Recurse -Include *.mkv, *.wav -ErrorAction SilentlyContinue | ForEach-Object { "{0}  {1} bytes" -f $_.FullName, $_.Length }
             "--- avisos de QML"
             Select-String -Path shots\run*.out.log, shots\run*.err.log -Pattern 'qrc:.*\.qml|\.qml:\d+' -ErrorAction SilentlyContinue | Where-Object { $_.Line -match 'Abratel|CallSettingsLayout|MainWindow|TypeError|ReferenceError|is not defined|Cannot' -and $_.Line -notmatch 'contatos da empresa' } | Select-Object -First 60 | ForEach-Object { $_.Line }
+          }
+          # app caiu? pilha de cada minidump pelo cdb (Debugging Tools do Windows SDK do runner)
+          $dumps = @(Get-ChildItem shots\dumps -Filter *.dmp -ErrorAction SilentlyContinue)
+          "--- minidumps do app: $($dumps.Count)"
+          $cdb = @('C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe') | Where-Object { Test-Path $_ } | Select-Object -First 1
+          foreach ($d in $dumps) {
+            "dump: $($d.Name) $($d.Length) bytes"
+            if ($cdb) {
+              $sym = "srv*C:\symcache*https://msdl.microsoft.com/download/symbols;$($stage.FullName)\bin"
+              & $cdb -z $d.FullName -y $sym -c ".ecxr; kn 40; !analyze -v; q" 2>&1 | Tee-Object -FilePath "$($d.FullName).txt" | Select-Object -Last 120
+            } else { "cdb nao encontrado" }
           }
           Get-ChildItem "$env:LOCALAPPDATA\abratel-softphone" -Recurse -Filter *.log -ErrorAction SilentlyContinue | Select-Object -First 3 | ForEach-Object { Copy-Item $_.FullName "shots\app-$($_.Name)" }
           Get-ChildItem shots | ForEach-Object { "{0}  {1}" -f $_.Name, $_.Length }

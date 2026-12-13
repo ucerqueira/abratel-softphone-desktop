@@ -45,10 +45,14 @@ CallModel::CallModel(const std::shared_ptr<linphone::Call> &call, QObject *paren
 	auto abratelVu = [](float db) { return db <= -50.f ? 0.f : db >= -6.f ? 1.f : (db + 50.f) / 44.f; };
 	connect(&mMicroVolumeTimer, &QTimer::timeout, this,
 	        [this, abratelVu]() { this->microphoneVolumeChanged(abratelVu(mMonitor->getRecordVolume())); });
-	connect(&mMicroVolumeTimer, &QTimer::timeout, this,
-	        [this, abratelVu]() { this->speakerVolumeChanged(abratelVu(mMonitor->getPlayVolume())); });
+	// (only while the audio is flowing: not while the streams are being built, paused or torn down)
+	connect(&mMicroVolumeTimer, &QTimer::timeout, this, [this, abratelVu]() {
+		if (mMonitor->getState() != linphone::Call::State::StreamsRunning) return;
+		this->speakerVolumeChanged(abratelVu(mMonitor->getPlayVolume()));
+	});
 	// Abratel: quality of the audio once a second (the bars and the details of the call card)
 	connect(&mDurationTimer, &QTimer::timeout, this, [this]() {
+		if (mMonitor->getState() != linphone::Call::State::StreamsRunning) return;
 		QVariantMap stats;
 		stats["quality"] = mMonitor->getCurrentQuality();
 		auto params = mMonitor->getCurrentParams();
