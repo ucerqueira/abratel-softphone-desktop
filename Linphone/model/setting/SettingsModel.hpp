@@ -245,6 +245,8 @@ public:
 	DECLARE_GETSET(bool, autoStart, AutoStart)
 	DECLARE_GETSET(bool, exitOnClose, ExitOnClose)
 	DECLARE_GETSET(bool, alwaysOnTop, AlwaysOnTop) // Abratel
+	DECLARE_GETSET(bool, keySound, KeySound) // Abratel
+	DECLARE_GETSET(bool, acceptCallWaiting, AcceptCallWaiting) // Abratel
 	DECLARE_GETSET(bool, dtmfSipInfo, DtmfSipInfo) // Abratel
 	DECLARE_GETSET(QString, abratelContactsUrl, AbratelContactsUrl) // Abratel
 	DECLARE_GETSET(bool, syncLdapContacts, SyncLdapContacts)

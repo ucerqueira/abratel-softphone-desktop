@@ -19,9 +19,10 @@ AbstractWindow {
     // Abratel Phone: small tool window in the MicroSIP style (plain logical pixels). The user can resize it (edges /
     // corner) and it opens again with the same size and at the same place. The main screen sets the minimum height
     // from its content and grows the window for the call card when needed (see applyHeight in AbratelMainLayout).
-    width: 320
+    // 6.2.5.9: about 30% narrower than before (320 -> 224), with the keypad scaled down to match
+    width: 224
     height: 520
-    minimumWidth: 320
+    minimumWidth: 210
     minimumHeight: 440
     maximumWidth: 720
     maximumHeight: 1400
@@ -30,8 +31,9 @@ AbstractWindow {
         category: "abratel-window"
         property int winX: -1
         property int winY: -1
-        property int winW: 320
+        property int winW: 224
         property int winH: 520
+        property int layoutRev: 0 // 1 = 6.2.5.9 (narrower window)
         property bool placed: false // winX / winY are a real position (they may be negative: monitor on the left)
     }
     property bool geometryReady: false
@@ -63,6 +65,11 @@ AbstractWindow {
         return false
     }
     Component.onCompleted: {
+        // whoever kept the old default width (320) gets the new narrower default once; a width the user chose stays
+        if (windowStore.layoutRev < 1) {
+            if (windowStore.winW === 320) windowStore.winW = 224
+            windowStore.layoutRev = 1
+        }
         width = Math.max(minimumWidth, Math.min(maximumWidth, windowStore.winW))
         height = Math.max(minimumHeight, Math.min(maximumHeight, Math.max(200, Screen.desktopAvailableHeight - 40), windowStore.winH))
         var known = (windowStore.placed || (windowStore.winX >= 0 && windowStore.winY >= 0))

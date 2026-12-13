@@ -14,7 +14,16 @@ AbstractSettingsLayout {
 	width: parent?.width
 	contentModel: [
 		{
-			title: "",
+			// Abratel: how the window behaves, first and on its own (the "always on top" switch was hard to find)
+			//: "Janela"
+			title: qsTr("abratel_settings_window_section"),
+			//: "Como a janela do Abratel Phone se comporta"
+			subTitle: qsTr("abratel_settings_window_section_subtitle"),
+			contentComponent: windowParametersComponent
+		},
+		{
+			//: "Chamadas"
+			title: qsTr("abratel_settings_calls_section"),
 			subTitle: "",
 			contentComponent: genericParametersComponent
 		},
@@ -46,24 +55,55 @@ AbstractSettingsLayout {
 	//////////////////////////
 
     Component {
-        id: genericParametersComponent
+        id: windowParametersComponent
         ColumnLayout {
             spacing: Utils.getSizeWithScreenRatio(20)
+            // Abratel: the main window stays above the other applications (on by default)
+            SwitchSetting {
+                Layout.fillWidth: true
+                objectName: "alwaysOnTopSetting"
+                //: "Manter a janela sempre por cima dos outros programas"
+                titleText: qsTr("abratel_settings_always_on_top_title")
+                //: explanation of the switch
+                subTitleText: qsTr("abratel_settings_always_on_top_subtitle")
+                propertyName: "alwaysOnTop"
+                propertyOwner: SettingsCpp
+            }
             // Abratel: "start with Windows" lives here (the Advanced page is hidden)
             SwitchSetting {
+                Layout.fillWidth: true
                 //: Auto start %1
                 titleText: qsTr("abratel_settings_auto_start_title").arg(applicationName)
                 propertyName: "autoStart"
                 propertyOwner: SettingsCpp
             }
-            // Abratel: the main window stays above the other applications (on by default)
+        }
+    }
+
+    Component {
+        id: genericParametersComponent
+        ColumnLayout {
+            spacing: Utils.getSizeWithScreenRatio(20)
+            // Abratel: click sound of the dial keys
             SwitchSetting {
-                objectName: "alwaysOnTopSetting"
-                //: "Manter a janela sempre visível"
-                titleText: qsTr("abratel_settings_always_on_top_title")
-                //: "A janela fica por cima dos outros programas (só sai da frente ao minimizar)"
-                subTitleText: qsTr("abratel_settings_always_on_top_subtitle")
-                propertyName: "alwaysOnTop"
+                Layout.fillWidth: true
+                objectName: "keySoundSetting"
+                //: "Som das teclas"
+                titleText: qsTr("abratel_settings_key_sound_title")
+                //: "Toca o tom de cada tecla ao discar"
+                subTitleText: qsTr("abratel_settings_key_sound_subtitle")
+                propertyName: "keySound"
+                propertyOwner: SettingsCpp
+            }
+            // Abratel: second call during a call (call waiting)
+            SwitchSetting {
+                Layout.fillWidth: true
+                objectName: "acceptCallWaitingSetting"
+                //: "Aceitar chamada em espera"
+                titleText: qsTr("abratel_settings_call_waiting_title")
+                //: "Desligado: quem ligar enquanto você está numa chamada recebe sinal de ocupado"
+                subTitleText: qsTr("abratel_settings_call_waiting_subtitle")
+                propertyName: "acceptCallWaiting"
                 propertyOwner: SettingsCpp
             }
             SwitchSetting {

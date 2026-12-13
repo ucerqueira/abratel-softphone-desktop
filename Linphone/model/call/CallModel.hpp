@@ -28,6 +28,7 @@
 
 #include <QObject>
 #include <QTimer>
+#include <QVariantMap>
 #include <linphone++/linphone.hh>
 
 class CallModel : public ::Listener<linphone::Call, linphone::CallListener>,
@@ -100,6 +101,9 @@ signals:
 	void durationChanged(int);
 	void qualityUpdated(float quality);
 	void microphoneVolumeChanged(float);
+	void speakerVolumeChanged(float); // Abratel: level of the remote audio (0..1), for the meter of the call card
+	// Abratel: audio quality of the call, once a second (codec, bandwidth, loss, jitter, round trip; see CallModel.cpp)
+	void abratelStatsChanged(QVariantMap stats);
 	void pausedChanged(bool paused);
 	void remoteVideoEnabledChanged(bool remoteVideoEnabled);
 	void cameraEnabledChanged(bool enalbed);

@@ -1109,6 +1109,8 @@ void SettingsModel::notifyConfigReady(){
 	DEFINE_NOTIFY_CONFIG_READY(autoStart, AutoStart)
 	DEFINE_NOTIFY_CONFIG_READY(exitOnClose, ExitOnClose)
 	DEFINE_NOTIFY_CONFIG_READY(alwaysOnTop, AlwaysOnTop)
+	DEFINE_NOTIFY_CONFIG_READY(keySound, KeySound)
+	DEFINE_NOTIFY_CONFIG_READY(acceptCallWaiting, AcceptCallWaiting)
 	DEFINE_NOTIFY_CONFIG_READY(dtmfSipInfo, DtmfSipInfo)
 	DEFINE_NOTIFY_CONFIG_READY(abratelContactsUrl, AbratelContactsUrl)
 	DEFINE_NOTIFY_CONFIG_READY(syncLdapContacts, SyncLdapContacts)
@@ -1222,6 +1224,22 @@ DEFINE_GETSET_CONFIG(SettingsModel,
 							AlwaysOnTop,
 							"abratel_always_on_top",
 							true) // Abratel: the window stays above the other applications by default (switch in Settings)
+// Abratel: click sound of the dial keys ("Som das teclas"), on by default
+DEFINE_GETSET_CONFIG(SettingsModel,
+							bool,
+							Bool,
+							keySound,
+							KeySound,
+							"abratel_key_sound",
+							true)
+// Abratel: "Aceitar chamada em espera" (on by default). Off: a call that arrives during another one is declined busy
+DEFINE_GETSET_CONFIG(SettingsModel,
+							bool,
+							Bool,
+							acceptCallWaiting,
+							AcceptCallWaiting,
+							"abratel_accept_call_waiting",
+							true)
 DEFINE_GETSET_CONFIG_STRING(SettingsModel,
 							abratelContactsUrl,
 							AbratelContactsUrl,

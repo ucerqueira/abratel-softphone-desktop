@@ -111,7 +111,21 @@ void CallList::setSelf(QSharedPointer<CallList> me) {
 				                      ? tr("remote_group_call")
 				                      //: "Local group call"
 				                      : tr("local_group_call");
-				conference = ToolModel::createConference(subject, nullptr, forceLocal);
+				// Abratel: 3-way call ("Juntar") hosted here, audio only (the build has no video; the PABX has no
+				// conference factory): the other calls are mixed by this app
+				Q_UNUSED(subject)
+				auto params = core->createConferenceParams(nullptr);
+				params->enableAudio(true);
+				params->enableVideo(false);
+				params->enableChat(false);
+				params->setAccount(core->getDefaultAccount());
+				params->setSubject("Abratel");
+				params->setSecurityLevel(linphone::Conference::SecurityLevel::PointToPoint);
+				params->setConferenceFactoryAddress(nullptr);
+				conference = core->createConferenceWithParams(params);
+				lInfo() << log().arg("Abratel: local audio conference for %1 call(s): %2")
+				               .arg(currentCalls.size())
+				               .arg(conference ? "created" : "FAILED");
 			}
 			if (!conference) {
 				lWarning() << log().arg("Failed to merge calls");

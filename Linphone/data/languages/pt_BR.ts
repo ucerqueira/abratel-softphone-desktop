@@ -1434,6 +1434,34 @@
 <context>
     <name>CallSettingsLayout</name>
     <message>
+        <source>abratel_settings_call_waiting_subtitle</source>
+        <translation>Desligado: quem ligar enquanto você está numa chamada recebe sinal de ocupado</translation>
+    </message>
+    <message>
+        <source>abratel_settings_call_waiting_title</source>
+        <translation>Aceitar chamada em espera</translation>
+    </message>
+    <message>
+        <source>abratel_settings_calls_section</source>
+        <translation>Chamadas</translation>
+    </message>
+    <message>
+        <source>abratel_settings_key_sound_subtitle</source>
+        <translation>Toca o tom de cada tecla ao discar</translation>
+    </message>
+    <message>
+        <source>abratel_settings_key_sound_title</source>
+        <translation>Som das teclas</translation>
+    </message>
+    <message>
+        <source>abratel_settings_window_section</source>
+        <translation>Janela</translation>
+    </message>
+    <message>
+        <source>abratel_settings_window_section_subtitle</source>
+        <translation>Como a janela do Abratel Phone se comporta</translation>
+    </message>
+    <message>
         <source>settings_calls_noise_suppressor_title</source>
         <translation>Redução de ruído</translation>
     </message>
@@ -1467,15 +1495,15 @@
     </message>
     <message>
         <source>abratel_settings_always_on_top_title</source>
-        <translation>Manter a janela sempre visível</translation>
+        <translation>Manter a janela sempre por cima dos outros programas</translation>
     </message>
     <message>
         <source>abratel_settings_always_on_top_subtitle</source>
-        <translation>A janela fica por cima dos outros programas (só sai da frente ao minimizar)</translation>
+        <translation>Ligado: o Abratel Phone fica na frente de qualquer outro programa (navegador, Word...), mesmo quando você clica neles. Desligado: a janela vai para trás como as outras.</translation>
     </message>
     <message>
         <source>abratel_settings_record_all_title</source>
-        <translation>Gravar todas as chamadas</translation>
+        <translation>Gravar todas as chamadas automaticamente</translation>
     </message>
     <message>
         <source>abratel_settings_record_all_subtitle</source>
@@ -8278,6 +8306,194 @@ Failed to create 1-1 conversation with %1 !</extracomment>
 </context>
 <context>
     <name>AbratelMainLayout</name>
+    <message>
+        <source>abratel_call_hangup_this</source>
+        <translation>Encerrar esta chamada</translation>
+    </message>
+    <message>
+        <source>abratel_call_in_conference</source>
+        <translation>Na conferência</translation>
+    </message>
+    <message>
+        <source>abratel_call_quality</source>
+        <translation>Qualidade da chamada</translation>
+    </message>
+    <message>
+        <source>abratel_call_quality_details</source>
+        <translation>Codec: %1
+Banda: ↑ %2 kbit/s  ↓ %3 kbit/s
+Perda: enviada %4% · recebida %5%
+Jitter: %6 ms
+Ida e volta: %7 ms</translation>
+    </message>
+    <message>
+        <source>abratel_call_resume</source>
+        <translation>Retomar</translation>
+    </message>
+    <message>
+        <source>abratel_calls_count</source>
+        <translation>%1 chamadas</translation>
+    </message>
+    <message>
+        <source>abratel_calls_hangup_all</source>
+        <translation>Desligar todas</translation>
+    </message>
+    <message>
+        <source>abratel_calls_merge</source>
+        <translation>Juntar</translation>
+    </message>
+    <message>
+        <source>abratel_contacts_export</source>
+        <translation>Exportar meus contatos</translation>
+    </message>
+    <message>
+        <source>abratel_contacts_export_failed</source>
+        <translation>Não foi possível salvar o arquivo</translation>
+    </message>
+    <message>
+        <source>abratel_contacts_export_import</source>
+        <translation>Exportar / importar</translation>
+    </message>
+    <message>
+        <source>abratel_contacts_exported</source>
+        <translation>%1 contato(s) exportado(s)</translation>
+    </message>
+    <message>
+        <source>abratel_contacts_import</source>
+        <translation>Importar contatos</translation>
+    </message>
+    <message>
+        <source>abratel_contacts_imported</source>
+        <translation>%1 contato(s) importado(s)</translation>
+    </message>
+    <message>
+        <source>abratel_contacts_not_configured</source>
+        <translation>Lista de contatos da empresa não configurada</translation>
+    </message>
+    <message>
+        <source>abratel_contacts_not_configured_hint</source>
+        <translation>Renove a ativação deste ramal no portal (entre com usuário, senha e o código de verificação).</translation>
+    </message>
+    <message>
+        <source>abratel_dial_no_contact_found</source>
+        <translation>Nenhum contato encontrado</translation>
+    </message>
+    <message>
+        <source>abratel_level_microphone</source>
+        <translation>Nível do microfone (sua voz)</translation>
+    </message>
+    <message>
+        <source>abratel_level_speaker</source>
+        <translation>Nível do alto-falante (o outro lado)</translation>
+    </message>
+    <message>
+        <source>abratel_menu_recordings</source>
+        <translation>Gravações</translation>
+    </message>
+    <message>
+        <source>abratel_menu_support</source>
+        <translation>Suporte</translation>
+    </message>
+    <message>
+        <source>abratel_open_portal</source>
+        <translation>Abrir o portal</translation>
+    </message>
+    <message>
+        <source>abratel_reconnect</source>
+        <translation>Reconectar</translation>
+    </message>
+    <message>
+        <source>abratel_reconnect_failed</source>
+        <translation>Não conectou: confira a internet</translation>
+    </message>
+    <message>
+        <source>abratel_reconnect_tooltip</source>
+        <translation>Reconectar o ramal (registrar de novo)</translation>
+    </message>
+    <message>
+        <source>abratel_reconnected</source>
+        <translation>Ramal reconectado</translation>
+    </message>
+    <message>
+        <source>abratel_reconnecting</source>
+        <translation>Reconectando o ramal...</translation>
+    </message>
+    <message>
+        <source>abratel_recording_play</source>
+        <translation>Ouvir</translation>
+    </message>
+    <message>
+        <source>abratel_recordings_empty</source>
+        <translation>Nenhuma gravação</translation>
+    </message>
+    <message>
+        <source>abratel_recordings_open_folder</source>
+        <translation>Abrir a pasta</translation>
+    </message>
+    <message>
+        <source>abratel_support_bad_key</source>
+        <translation>A chave do suporte não foi aceita. Renove a ativação no portal.</translation>
+    </message>
+    <message>
+        <source>abratel_support_failed</source>
+        <translation>Não foi possível enviar (%1). Tente de novo.</translation>
+    </message>
+    <message>
+        <source>abratel_support_message</source>
+        <translation>Descreva o problema</translation>
+    </message>
+    <message>
+        <source>abratel_support_missing_message</source>
+        <translation>Escreva a mensagem</translation>
+    </message>
+    <message>
+        <source>abratel_support_name</source>
+        <translation>Seu nome (opcional)</translation>
+    </message>
+    <message>
+        <source>abratel_support_no_key</source>
+        <translation>Esta ativação não tem a chave do suporte. Renove a ativação no portal e tente de novo.</translation>
+    </message>
+    <message>
+        <source>abratel_support_no_network</source>
+        <translation>sem conexão com o servidor</translation>
+    </message>
+    <message>
+        <source>abratel_support_phone</source>
+        <translation>Telefone para contato (opcional)</translation>
+    </message>
+    <message>
+        <source>abratel_support_renew</source>
+        <translation>Renovar a ativação no portal</translation>
+    </message>
+    <message>
+        <source>abratel_support_send</source>
+        <translation>Enviar</translation>
+    </message>
+    <message>
+        <source>abratel_support_send_logs</source>
+        <translation>Enviar configurações e registros (logs) para a Abratel — recomendado</translation>
+    </message>
+    <message>
+        <source>abratel_support_sending</source>
+        <translation>Enviando...</translation>
+    </message>
+    <message>
+        <source>abratel_support_sent</source>
+        <translation>Chamado nº %1 aberto. A Abratel vai responder em breve.</translation>
+    </message>
+    <message>
+        <source>abratel_support_sent_no_number</source>
+        <translation>Mensagem enviada. A Abratel vai responder em breve.</translation>
+    </message>
+    <message>
+        <source>abratel_support_subject</source>
+        <translation>Assunto</translation>
+    </message>
+    <message>
+        <source>abratel_support_subject_default</source>
+        <translation>Suporte do Abratel Phone - Ramal %1</translation>
+    </message>
     <message>
         <source>abratel_call_sent_digits</source>
         <translation>Enviado: %1</translation>

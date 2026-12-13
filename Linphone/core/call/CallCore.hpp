@@ -125,6 +125,9 @@ public:
 	Q_PROPERTY(bool remoteRecording READ getRemoteRecording WRITE setRemoteRecording NOTIFY remoteRecordingChanged)
 	Q_PROPERTY(bool recordable READ getRecordable WRITE setRecordable NOTIFY recordableChanged)
 	Q_PROPERTY(float microVolume READ getMicrophoneVolume WRITE setMicrophoneVolume NOTIFY microphoneVolumeChanged)
+	// Abratel: level of the remote audio (0..1) and the audio quality details of the call card
+	Q_PROPERTY(float speakerVolume READ getSpeakerVolume NOTIFY speakerVolumeChanged)
+	Q_PROPERTY(QVariantMap abratelStats READ getAbratelStats NOTIFY abratelStatsChanged)
 	Q_PROPERTY(LinphoneEnums::CallState transferState READ getTransferState NOTIFY transferStateChanged)
 	Q_PROPERTY(ConferenceGui *conference READ getConferenceGui NOTIFY conferenceChanged)
 	Q_PROPERTY(bool isConference READ isConference NOTIFY isConferenceChanged)
@@ -224,6 +227,10 @@ public:
 
 	float getMicrophoneVolume() const;
 	void setMicrophoneVolume(float vol);
+	float getSpeakerVolume() const;
+	void setSpeakerVolume(float vol);
+	QVariantMap getAbratelStats() const;
+	void setAbratelStats(const QVariantMap &stats);
 
 	QString getInputDeviceName() const;
 	void setInputDeviceName(const QString &id);
@@ -277,6 +284,8 @@ signals:
 	void remoteRecordingChanged();
 	void recordableChanged();
 	void microphoneVolumeChanged();
+	void speakerVolumeChanged();
+	void abratelStatsChanged();
 	void conferenceChanged();
 	void isConferenceChanged();
 	void conferenceVideoLayoutChanged();
@@ -364,6 +373,8 @@ private:
 	QString mLocalToken;
 	QStringList mRemoteTokens;
 	float mMicrophoneVolume;
+	float mSpeakerVolume = 0;
+	QVariantMap mAbratelStats;
 	QSharedPointer<SafeConnection<CallCore, CallModel>> mCallModelConnection;
 	ZrtpStats mZrtpStats;
 	AudioStats mAudioStats;

@@ -12,11 +12,23 @@ O numero discado escolhe como o servidor atende (para conferir o DTMF com cada t
   4808  Opus + SO telephone-event/8000, PT da oferta        (RTP na porta 40004)
   4801  Opus + SO telephone-event/8000 como PT 101, o numero que o Asterisk 18 usa (RTP na porta 40006)
   outro PCMU (G.711) + telephone-event/8000                 (RTP na porta 40000)
+  4005  PCMU, outra porta (40008): segunda chamada ao mesmo tempo ("Nova chamada")
+  4006  PCMU, outra porta (40010): idem
 No BYE sai uma linha RESUMO com o codec respondido, os pacotes de audio e as teclas recebidas naquela chamada.
 
 A lista de contatos pede atualizacao a cada 60 s ("atualizar_seg") e MUDA sozinha 120 s depois do primeiro download
 (entra o ramal 932, sai o 930), para o teste ver a lista se atualizar no app sem ninguem pedir.
+
+Tambem (6.2.5.9):
+  POST /app/suporte   recebe o formulario de Suporte do app (suporte_url do teste), confere os anexos (linphonerc sem a
+                      senha semeada, log.gz que descompacta) e responde {"numero": "CI-4242"}.
+  GET  /ligar?de=N    o servidor LIGA para o ramal 928 (INVITE para o Contact do REGISTER) e mostra a resposta do app
+                      (180 = chamada em espera aceita; 486 = ocupado, chamada em espera desligada).
 """
+import base64
+import gzip
+import random
+import urllib.parse
 import http.server
 import json
 import socket
@@ -44,8 +56,57 @@ for lista in (CONTATOS, CONTATOS_V2):
 primeiro_get = [0.0]
 
 
+SENHA_SEMEADA = "SegredoCI123"
+
+
 class Contatos(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        raw = self.rfile.read(n)
+        resposta = {"numero": "CI-4242"}
+        try:
+            d = json.loads(raw.decode("utf-8"))
+            anexos = []
+            total = 0
+            vazou = False
+            for a in d.get("anexos") or []:
+                dado = base64.b64decode(a.get("conteudo") or "")
+                total += len(dado)
+                extra = ""
+                if a.get("nome", "").endswith(".gz"):
+                    try:
+                        texto = gzip.decompress(dado)
+                        extra = " (descompacta: %d bytes)" % len(texto)
+                    except Exception as e:
+                        extra = " (NAO DESCOMPACTA: %s)" % e
+                else:
+                    texto = dado
+                if SENHA_SEMEADA.encode() in texto and a.get("nome", "").startswith("linphonerc"):
+                    vazou = True
+                anexos.append("%s %d bytes%s" % (a.get("nome"), len(dado), extra))
+            print(time.strftime("%H:%M:%S"), "SUPORTE recebido: assunto=%r chave=%s plataforma=%s mensagem=%r contato=%s info=%s enviarConfig=%s anexos=[%s] total=%d bytes senha_no_config=%s" % (
+                d.get("assunto"), "sim" if d.get("chave") else "NAO", d.get("plataforma"), d.get("mensagem"), json.dumps(d.get("contato"), ensure_ascii=False),
+                json.dumps(d.get("info"), ensure_ascii=False), d.get("enviarConfig"), "; ".join(anexos), total, "VAZOU" if vazou else "nao"), flush=True)
+        except Exception as e:
+            print(time.strftime("%H:%M:%S"), "SUPORTE: corpo invalido: %s" % e, flush=True)
+            resposta = {"erro": "corpo invalido"}
+        body = json.dumps(resposta).encode()
+        self.send_response(201 if "numero" in resposta else 400)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def do_GET(self):
+        if self.path.startswith("/ligar"):
+            de = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("de", ["5550"])[0]
+            ok = ligar_para_o_app(de)
+            body = b"ok" if ok else b"sem contato"
+            self.send_response(200 if ok else 404)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if not primeiro_get[0]:
             primeiro_get[0] = time.time()
         lista = CONTATOS_V2 if time.time() - primeiro_get[0] >= 120 else CONTATOS
@@ -66,6 +127,8 @@ MODOS = {  # numero discado -> (nome, porta RTP)
     "4848": ("opus+tev48000", 40002),
     "4808": ("opus+tev8000", 40004),
     "4801": ("opus+tev8000-pt101", 40006),
+    "4005": ("pcmu-2a-chamada", 40008),
+    "4006": ("pcmu-3a-chamada", 40010),
 }
 PADRAO = ("pcmu+tev8000", 40000)
 TECLAS = "0123456789*#ABCD"
@@ -102,6 +165,65 @@ def rtp_listener(port):
 for _modo, _porta in list(MODOS.values()) + [PADRAO]:
     threading.Thread(target=rtp_listener, args=(_porta,), daemon=True).start()
 threading.Thread(target=http.server.HTTPServer((HOST, 5067), Contatos).serve_forever, daemon=True).start()
+
+
+contato_app = {}     # ramal -> (host, porta) do Contact do REGISTER
+chamando_app = {}    # Call-ID de um INVITE nosso -> (numero de quem liga, branch, from tag, to)
+
+
+def ligar_para_o_app(de, ramal="928"):
+    alvo = contato_app.get(ramal)
+    if not alvo:
+        print(time.strftime("%H:%M:%S"), "LIGAR: o ramal %s ainda nao registrou" % ramal, flush=True)
+        return False
+    host, porta = alvo
+    call_id = "ci%d@127.0.0.1" % random.randint(100000, 999999)
+    branch = "z9hG4bKci%d" % random.randint(100000, 999999)
+    tag = "ci%d" % random.randint(1000, 9999)
+    to = "<sip:%s@127.0.0.1>" % ramal
+    sdp = "\r\n".join(["v=0", "o=ci 2 2 IN IP4 127.0.0.1", "s=-", "c=IN IP4 127.0.0.1", "t=0 0",
+                        "m=audio 40012 RTP/AVP 0 101", "a=rtpmap:0 PCMU/8000", "a=rtpmap:101 telephone-event/8000"]) + "\r\n"
+    msg = "\r\n".join([
+        "INVITE sip:%s@%s:%d SIP/2.0" % (ramal, host, porta),
+        "Via: SIP/2.0/UDP %s:%d;branch=%s;rport" % (HOST, PORT, branch),
+        "Max-Forwards: 70",
+        'From: "Cliente %s" <sip:%s@127.0.0.1>;tag=%s' % (de, de, tag),
+        "To: %s" % to,
+        "Call-ID: %s" % call_id,
+        "CSeq: 1 INVITE",
+        "Contact: <sip:%s@%s:%d>" % (de, HOST, PORT),
+        "Content-Type: application/sdp",
+        "Content-Length: %d" % len(sdp.encode()),
+    ]) + "\r\n\r\n" + sdp
+    chamando_app[call_id] = (de, branch, tag, host, porta, ramal)
+    sock.sendto(msg.encode(), (host, porta))
+    print(time.strftime("%H:%M:%S"), "LIGAR: INVITE de %s para o ramal %s em %s:%d (Call-ID %s)" % (de, ramal, host, porta, call_id), flush=True)
+    return True
+
+
+def resposta_do_app(text):
+    first, lines = headers_of(text)
+    call_id = header(lines, "call-id", "i")
+    info = chamando_app.get(call_id)
+    if not info:
+        return
+    de, branch, tag, host, porta, ramal = info
+    code = int(first.split(" ")[1])
+    print(time.strftime("%H:%M:%S"), "RESPOSTA do app ao INVITE de %s: %s" % (de, first), flush=True)
+    if code >= 300:
+        # ACK de resposta final negativa (mesma transacao)
+        ack = "\r\n".join([
+            "ACK sip:%s@%s:%d SIP/2.0" % (ramal, host, porta),
+            "Via: SIP/2.0/UDP %s:%d;branch=%s;rport" % (HOST, PORT, branch),
+            "Max-Forwards: 70",
+            'From: "Cliente %s" <sip:%s@127.0.0.1>;tag=%s' % (de, de, tag),
+            "To: %s" % header(lines, "to", "t"),
+            "Call-ID: %s" % call_id,
+            "CSeq: 1 ACK",
+            "Content-Length: 0",
+        ]) + "\r\n\r\n"
+        sock.sendto(ack.encode(), (host, porta))
+        chamando_app.pop(call_id, None)
 
 
 def resumo(call_id):
@@ -195,7 +317,13 @@ def answer_invite(addr, lines, text, first):
 while True:
     data, addr = sock.recvfrom(65535)
     text = data.decode(errors="replace")
-    if not text.strip() or text.startswith("SIP/2.0"):
+    if not text.strip():
+        continue
+    if text.startswith("SIP/2.0"):
+        try:
+            resposta_do_app(text)
+        except Exception as e:
+            print("   resposta nao entendida: %s" % e, flush=True)
         continue
     first, lines = headers_of(text)
     method = first.split(" ", 1)[0]
@@ -204,10 +332,25 @@ while True:
         for line in text.split("\r\n"):
             if line.startswith("m=audio") or line.startswith("a=rtpmap"):
                 print("   SDP da oferta:", line, flush=True)
+            elif line.strip() in ("a=sendonly", "a=recvonly", "a=inactive", "a=sendrecv"):
+                print("   SDP direcao:", line.strip(), "Call-ID", header(lines, "call-id", "i"), flush=True)
+        ct = header(lines, "contact", "m")
+        if "isfocus" in ct:
+            print("   CONFERENCIA: Contact com isfocus (re-INVITE da conferencia a tres) Call-ID", header(lines, "call-id", "i"), flush=True)
     if method == "ACK":
         continue
     if method == "REGISTER":
         contact = [l for l in lines if l.lower().startswith(("contact:", "m:"))]
+        import re as _re
+        exp = header(lines, "expires")
+        cexp = _re.search(r"expires=(\d+)", " ".join(contact))
+        ramal_reg = first.split()[1]
+        m = _re.search(r"sip:([^@>;]+)@([^:;>]+):(\d+)", " ".join(contact))
+        fromu = _re.search(r"sip:([^@>;]+)@", header(lines, "from", "f"))
+        validade = "0" if (exp == "0" or (cexp and cexp.group(1) == "0")) else (cexp.group(1) if cexp else exp)
+        print("   REGISTER de %s, expires=%s" % (fromu.group(1) if fromu else "?", validade), flush=True)
+        if m and fromu and validade != "0":
+            contato_app[fromu.group(1)] = (m.group(2), int(m.group(3)))
         reply(addr, 200, "OK", lines, contact + ["Expires: 3600"])
     elif method == "INVITE":
         reply(addr, 180, "Ringing", lines, ["Contact: <sip:%s:%d>" % (HOST, PORT)])

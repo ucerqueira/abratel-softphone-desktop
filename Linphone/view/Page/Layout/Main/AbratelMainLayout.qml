@@ -2,6 +2,7 @@ import QtCore
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls.Basic as Control
+import QtQuick.Dialogs
 import Linphone
 import UtilsCpp
 import SettingsCpp
@@ -24,11 +25,29 @@ Item {
 	// that cover the tabs (Contas, Atalhos) are closed. What was being typed in them and not saved is dropped,
 	// like their "Fechar" / "Cancelar".
 	function showTab(index) {
-		accountsPanel.visible = false
-		shortcutsPanel.visible = false
+		closePanels()
+		// during a call Contatos / Histórico can be opened; Discar shows the call again
+		browsing = inCall && index !== 0
 		tabs.currentIndex = index
 		grabFocus()
 	}
+	function closePanels() {
+		accountsPanel.visible = false
+		shortcutsPanel.visible = false
+		recordingsPanel.visible = false
+		supportPanel.visible = false
+	}
+	readonly property bool panelOpen: accountsPanel.visible || shortcutsPanel.visible || recordingsPanel.visible || supportPanel.visible
+	// --- Calls in progress. While there is a call the user may look at Contatos / Histórico ("browsing"): the call card
+	//     is hidden, the Discar tab turns green with the time of the call, and Discar brings the card back. ---
+	readonly property bool inCall: callsView.count > 0
+	property bool browsing: false
+	onInCallChanged: {
+		browsing = false
+		if (inCall)
+			sentDigits = ""
+	}
+	property int callDuration: callsModel.currentCall && callsModel.currentCall.core ? callsModel.currentCall.core.duration : 0
 	function createContact(name, address) {
 		showTab(1)
 		contactForm.show(name, UtilsCpp.getUsername(address))
@@ -66,6 +85,11 @@ Item {
 		return (user || "").replace(/_(app|pc|cel)$/i, "")
 	}
 	property string extension: account && account.core ? ext(UtilsCpp.getUsername(account.core.identityAddress)) : ""
+	// client portal, at the activation of this extension (login with user / password + 2FA first). The extension is the
+	// account user without the device suffix ("928_app" -> "928")
+	readonly property string portalLink: "https://portal.abratel.com.br/cliente#ramais/"
+										 + encodeURIComponent((account && account.core ? UtilsCpp.getUsername(account.core.identityAddress) : "").replace(/_[^_]*$/, ""))
+										 + "/app-celular"
 	property int regState: account && account.core ? account.core.registrationState : LinphoneEnums.RegistrationState.None
 	property bool registered: regState === LinphoneEnums.RegistrationState.Ok
 	property string regText: regState === LinphoneEnums.RegistrationState.Ok
@@ -79,6 +103,56 @@ Item {
 								 ? qsTr("abratel_status_failed")
 								 //: "Desconectado"
 								 : qsTr("abratel_status_disconnected")
+
+	// --- "Reconectar": unregister and register again (status line and Contas), with feedback on the status line ---
+	property bool reconnecting: false
+	property var reconnectAccount: null
+	function reconnect(acc) {
+		acc = acc || account
+		if (!acc || !acc.core || reconnecting)
+			return
+		reconnecting = true
+		reconnectAccount = acc
+		console.info("[Abratel] reconectar: cancela o registro e registra de novo")
+		acc.core.lSetRegisterEnabled(false)
+		reconnectStep.restart()
+		//: "Reconectando o ramal..."
+		say(qsTr("abratel_reconnecting"), false)
+	}
+	Timer {
+		id: reconnectStep
+		interval: 1500
+		onTriggered: {
+			if (mainItem.reconnectAccount && mainItem.reconnectAccount.core)
+				mainItem.reconnectAccount.core.lSetRegisterEnabled(true)
+			reconnectDone.restart()
+		}
+	}
+	Timer {
+		id: reconnectDone
+		interval: 20000
+		onTriggered: {
+			mainItem.reconnecting = false
+			if (!mainItem.registered)
+				//: "Não conectou: confira a internet"
+				mainItem.say(qsTr("abratel_reconnect_failed"), true)
+		}
+	}
+	onRegisteredChanged: {
+		if (reconnecting && registered && !reconnectStep.running) {
+			reconnecting = false
+			reconnectDone.stop()
+			console.info("[Abratel] reconectar: registrado de novo")
+			//: "Ramal reconectado"
+			say(qsTr("abratel_reconnected"), false)
+		}
+	}
+	// the registration is never left off (this screen has no switch for it: only "Reconectar" turns it off, for 1.5 s)
+	Timer {
+		interval: 6000
+		running: !mainItem.reconnecting && !!mainItem.account && !!mainItem.account.core && mainItem.account.core.registerEnabled === false
+		onTriggered: if (!mainItem.reconnecting && mainItem.account && mainItem.account.core) mainItem.account.core.lSetRegisterEnabled(true)
+	}
 
 	// --- Calls ---
 	CallProxy {
@@ -188,9 +262,132 @@ Item {
 		}
 		return false
 	}
+	// --- Several calls: the cards register here (switch, hang up one, back to the first, merge) ---
+	property var callCards: []
+	property int liveCalls: 0      // calls not ended
+	property int heldCalls: 0      // calls we put on hold
+	property int confCalls: 0      // calls in our 3-way call
+	function updateCalls() {
+		var live = 0, held = 0, conf = 0
+		for (var i = 0; i < callCards.length; ++i) {
+			var c = callCards[i]
+			if (c.ended)
+				continue
+			live++
+			if (c.held)
+				held++
+			if (c.inConf)
+				conf++
+		}
+		liveCalls = live
+		heldCalls = held
+		confCalls = conf
+	}
+	function registerCard(card, add) {
+		var list = callCards.filter(function (c) { return c !== card })
+		if (add)
+			list.push(card)
+		callCards = list
+		updateCalls()
+	}
+	// the call the keyboard / shortcuts talk to: the one that is not on hold
+	function activeCall() {
+		for (var i = 0; i < callCards.length; ++i) {
+			var c = callCards[i]
+			if (c.running && !c.held && !c.ended)
+				return c.call
+		}
+		return callsModel.currentCall
+	}
+	// "Retomar" on a call on hold: the other calls go on hold first, then this one comes back
+	property var pendingResume: null
+	property int pendingTries: 0
+	function switchTo(card) {
+		for (var i = 0; i < callCards.length; ++i) {
+			var c = callCards[i]
+			if (c !== card && c.running && !c.held && !c.ended && !c.inConf)
+				c.call.core.lSetPaused(true)
+		}
+		pendingResume = card
+		pendingTries = 0
+		resumeTimer.restart()
+	}
+	Timer {
+		id: resumeTimer
+		interval: 250
+		repeat: true
+		onTriggered: {
+			var card = mainItem.pendingResume
+			if (!card || card.ended) {
+				stop()
+				return
+			}
+			var busy = false
+			for (var i = 0; i < mainItem.callCards.length; ++i) {
+				var c = mainItem.callCards[i]
+				if (c !== card && !c.ended && !c.held && !c.incoming && !c.inConf && c.callState !== LinphoneEnums.CallState.PausedByRemote)
+					busy = true
+			}
+			if (!busy || ++mainItem.pendingTries > 16) {
+				stop()
+				mainItem.pendingResume = null
+				if (card.call && card.call.core && card.call.core.paused)
+					card.call.core.lSetPaused(false)
+			}
+		}
+	}
+	// the second call ended (cancelled, hung up): the first one, left on hold, comes back by itself
+	Timer {
+		id: leftoverTimer
+		interval: 900
+		onTriggered: {
+			var alive = mainItem.callCards.filter(function (c) { return !c.ended })
+			if (alive.length === 1 && alive[0].held && alive[0].call && alive[0].call.core) {
+				console.info("[Abratel] chamadas: a outra terminou, a que estava em espera volta")
+				alive[0].call.core.lSetPaused(false)
+			}
+		}
+	}
+	function hangupAll() {
+		for (var i = 0; i < callCards.length; ++i)
+			if (!callCards[i].ended && callCards[i].call && callCards[i].call.core)
+				callCards[i].call.core.lTerminate()
+	}
+	// DTMF line of the call card: always the LAST digits that fit ("Enviado: …4567"), never an empty line
+	FontMetrics {
+		id: sentMetrics
+		font.pixelSize: 11
+		font.weight: 700
+	}
+	function fitSent(digits, width) {
+		var full = qsTr("abratel_call_sent_digits").arg(digits)
+		if (width <= 0 || sentMetrics.advanceWidth(full) <= width - 4)
+			return full
+		for (var i = 1; i < digits.length; ++i) {
+			var t = qsTr("abratel_call_sent_digits").arg("…" + digits.slice(i))
+			if (sentMetrics.advanceWidth(t) <= width - 4)
+				return t
+		}
+		return qsTr("abratel_call_sent_digits").arg("…" + digits.slice(-1))
+	}
+	// quality bars of a call (0..4, -1 unknown) from the rating of the SDK, the losses, the jitter and the round trip
+	function qualityBars(st) {
+		if (!st || st.quality === undefined || st.quality < 0)
+			return -1
+		var q = st.quality
+		var bars = q >= 4 ? 4 : q >= 3 ? 3 : q >= 2 ? 2 : q >= 1 ? 1 : 0
+		var loss = Math.max(st.lossSent || 0, st.lossReceived || 0)
+		if (loss > 10)
+			bars = Math.min(bars, 1)
+		else if (loss > 3)
+			bars = Math.min(bars, 2)
+		if ((st.jitter || 0) > 120 || (st.rtt || 0) > 600)
+			bars = Math.min(bars, 2)
+		return bars
+	}
 	function runShortcut(shortcut) {
 		if (shortcut.tipo === "dtmf") {
-			if (!sendTones(callsModel.currentCall, shortcut.numero))
+			if (!sendTones(activeCall(), shortcut.numero))
 				//: "Tons DTMF: só durante uma chamada"
 				say(qsTr("abratel_shortcut_dtmf_needs_call"), true)
 		} else {
@@ -251,16 +448,93 @@ Item {
 		out.sort(function (a, b) { return a.nome.localeCompare(b.nome) })
 		return out
 	}
-	function contactName(number) {
-		var n = ext(number)
-		if (n.length === 0)
-			return ""
+	// Name of a number: own contacts, company contacts and shortcuts, by extension or phone, ignoring the formatting,
+	// the leading 0 and the country code 55 ("(11) 4000-0900" = "+551140000900" = "01140000900")
+	function normNumber(number) {
+		var s = ext(String(number || "")).replace(/[^0-9*#]/g, "").replace(/^0+/, "")
+		if (s.length >= 12 && s.indexOf("55") === 0)
+			s = s.substring(2).replace(/^0+/, "")
+		return s
+	}
+	property var nameIndex: {
+		var idx = {}
+		var longs = []
+		var add = function (number, nome) {
+			var k = mainItem.normNumber(number)
+			if (k.length === 0 || !nome)
+				return
+			if (!idx.hasOwnProperty(k))
+				idx[k] = nome
+			if (k.length >= 8)
+				longs.push({ k: k, n: nome })
+		}
 		var sources = [ownContacts, serverContacts]
-		for (var k = 0; k < 2; ++k)
-			for (var i = 0; i < sources[k].length; ++i)
-				if (sources[k][i].ramal === n)
-					return sources[k][i].nome
+		for (var s = 0; s < 2; ++s)
+			for (var i = 0; i < sources[s].length; ++i) {
+				var c = sources[s][i]
+				add(c.ramal, c.nome)
+				add(c.telefone, c.nome)
+				add(c.whatsapp, c.nome)
+			}
+		for (var j = 0; j < activeShortcuts.length; ++j)
+			if (activeShortcuts[j].tipo === "ligar")
+				add(activeShortcuts[j].numero, activeShortcuts[j].nome)
+		return { idx: idx, longs: longs }
+	}
+	function contactName(number) {
+		var k = normNumber(number)
+		if (k.length === 0)
+			return ""
+		if (nameIndex.idx.hasOwnProperty(k))
+			return nameIndex.idx[k]
+		// a phone with or without the area code: the end of one is the other (at least 8 digits)
+		if (k.length >= 8)
+			for (var i = 0; i < nameIndex.longs.length; ++i) {
+				var l = nameIndex.longs[i].k
+				var a = l.length >= k.length ? l : k
+				var b = l.length >= k.length ? k : l
+				if (a.slice(-b.length) === b)
+					return nameIndex.longs[i].n
+			}
 		return ""
+	}
+	// Letters typed in the number field: search the contacts (and shortcuts) by name
+	function plain(text) {
+		var t = String(text || "").toLowerCase()
+		try {
+			t = t.normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+		} catch (e) {
+		}
+		return t
+	}
+	readonly property bool dialIsSearch: tabs.currentIndex === 0 && /[A-Za-zÀ-ÿ]/.test(numberBox.editText) && numberBox.editText.indexOf("@") < 0
+	property var dialMatches: {
+		if (!dialIsSearch)
+			return []
+		var q = plain(numberBox.editText.trim())
+		var out = []
+		var seen = {}
+		var push = function (nome, numero) {
+			if (!nome || !numero || seen[nome + "|" + numero] || mainItem.plain(nome).indexOf(q) < 0)
+				return
+			seen[nome + "|" + numero] = true
+			out.push({ nome: nome, numero: numero })
+		}
+		for (var i = 0; i < ownContacts.length; ++i)
+			push(ownContacts[i].nome, ownContacts[i].ramal)
+		for (var j = 0; j < serverContacts.length; ++j)
+			if (hiddenRamais.indexOf(serverContacts[j].ramal) < 0)
+				push(serverContacts[j].nome, serverContacts[j].ramal)
+		for (var k = 0; k < activeShortcuts.length; ++k)
+			if (activeShortcuts[k].tipo === "ligar")
+				push(activeShortcuts[k].nome, activeShortcuts[k].numero)
+		out.sort(function (a, b) { return a.nome.localeCompare(b.nome) })
+		return out.slice(0, 50)
+	}
+	// click sound of the dial keys (Settings > "Som das teclas"); during a call the tones already sound
+	function keyBeep(ch) {
+		if (SettingsCpp.keySound && !inCall && ch && ch.length === 1 && "0123456789*#".indexOf(ch) >= 0)
+			UtilsCpp.playDtmf(ch)
 	}
 	function setContactHidden(ramal, hide) {
 		var list = hiddenRamais.filter(function (r) { return r !== ramal })
@@ -272,6 +546,121 @@ Item {
 		var list = ownContacts.filter(function (c) { return c.ramal !== contact.ramal })
 		list.push(contact)
 		recentStore.ownContacts = JSON.stringify(list)
+	}
+	// --- Export / import of the user's own contacts: CSV (Excel, ";") or vCard ---
+	function csvField(v) {
+		v = String(v || "")
+		return /[;",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v
+	}
+	function exportContacts(url, vcard) {
+		var text = ""
+		if (vcard) {
+			for (var i = 0; i < ownContacts.length; ++i) {
+				var c = ownContacts[i]
+				text += "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:" + c.nome + "\r\nN:" + c.nome + ";;;;\r\nX-ABRATEL-RAMAL:" + c.ramal
+						+ "\r\nTEL;TYPE=WORK:" + c.ramal + (c.telefone ? "\r\nTEL;TYPE=CELL:" + c.telefone : "")
+						+ (c.whatsapp ? "\r\nX-ABRATEL-WHATSAPP:" + c.whatsapp : "") + (c.email ? "\r\nEMAIL:" + c.email : "") + "\r\nEND:VCARD\r\n"
+			}
+		} else {
+			text = "\uFEFFnome;ramal;telefone;whatsapp;email\r\n"
+			for (var j = 0; j < ownContacts.length; ++j) {
+				var d = ownContacts[j]
+				text += [d.nome, d.ramal, d.telefone, d.whatsapp, d.email].map(csvField).join(";") + "\r\n"
+			}
+		}
+		if (UtilsCpp.abratelWriteTextFile(url, text))
+			//: "%1 contato(s) exportado(s)"
+			say(qsTr("abratel_contacts_exported").arg(ownContacts.length), false)
+		else
+			//: "Não foi possível salvar o arquivo"
+			say(qsTr("abratel_contacts_export_failed"), true)
+	}
+	function parseCsvLine(line, sep) {
+		var out = [], cur = "", quoted = false
+		for (var i = 0; i < line.length; ++i) {
+			var ch = line.charAt(i)
+			if (quoted) {
+				if (ch === '"' && line.charAt(i + 1) === '"') { cur += '"'; ++i }
+				else if (ch === '"') quoted = false
+				else cur += ch
+			} else if (ch === '"') quoted = true
+			else if (ch === sep) { out.push(cur); cur = "" }
+			else cur += ch
+		}
+		out.push(cur)
+		return out
+	}
+	function importContacts(url) {
+		var text = String(UtilsCpp.abratelReadTextFile(url) || "").replace(/^\uFEFF/, "")
+		var found = []
+		if (/BEGIN:VCARD/i.test(text)) {
+			var cards = text.split(/BEGIN:VCARD/i)
+			for (var i = 1; i < cards.length; ++i) {
+				var lines = cards[i].replace(/\r\n[ \t]/g, "").split(/\r?\n/)
+				var c = { nome: "", ramal: "", telefone: "", whatsapp: "", email: "" }
+				var tels = []
+				for (var k = 0; k < lines.length; ++k) {
+					var l = lines[k]
+					var p = l.indexOf(":")
+					if (p < 0)
+						continue
+					var key = l.substring(0, p).toUpperCase()
+					var val = l.substring(p + 1).trim()
+					if (key === "FN") c.nome = val
+					else if (key === "X-ABRATEL-RAMAL") c.ramal = val
+					else if (key === "X-ABRATEL-WHATSAPP") c.whatsapp = val
+					else if (key.indexOf("EMAIL") === 0 && !c.email) c.email = val
+					else if (key.indexOf("TEL") === 0) tels.push(val)
+				}
+				if (!c.ramal && tels.length > 0) c.ramal = tels.shift()
+				else if (tels.length > 0 && tels[0] === c.ramal) tels.shift()
+				if (tels.length > 0) c.telefone = tels[0]
+				found.push(c)
+			}
+		} else {
+			var rows = text.split(/\r?\n/).filter(function (r) { return r.trim().length > 0 })
+			if (rows.length > 0) {
+				var sep = rows[0].split(";").length >= rows[0].split(",").length ? ";" : ","
+				var head = parseCsvLine(rows[0], sep).map(function (h) { return mainItem.plain(h).trim() })
+				var col = function (names, def) {
+					for (var n = 0; n < names.length; ++n) { var x = head.indexOf(names[n]); if (x >= 0) return x }
+					return def
+				}
+				var hasHead = head.indexOf("nome") >= 0 || head.indexOf("name") >= 0
+				var iN = col(["nome", "name"], 0), iR = col(["ramal", "extension", "numero", "number"], 1)
+				var iT = col(["telefone", "phone"], 2), iW = col(["whatsapp"], 3), iE = col(["email", "e-mail"], 4)
+				for (var r = hasHead ? 1 : 0; r < rows.length; ++r) {
+					var f = parseCsvLine(rows[r], sep)
+					found.push({ nome: f[iN] || "", ramal: f[iR] || "", telefone: f[iT] || "", whatsapp: f[iW] || "", email: f[iE] || "" })
+				}
+			}
+		}
+		var list = ownContacts.slice()
+		var added = 0
+		for (var a = 0; a < found.length; ++a) {
+			var cc = cleanContact(found[a])
+			if (!cc)
+				continue
+			list = list.filter(function (o) { return o.ramal !== cc.ramal })
+			list.push(cc)
+			added++
+		}
+		recentStore.ownContacts = JSON.stringify(list)
+		//: "%1 contato(s) importado(s)"
+		say(qsTr("abratel_contacts_imported").arg(added), added === 0)
+	}
+	FileDialog {
+		id: exportDialog
+		fileMode: FileDialog.SaveFile
+		defaultSuffix: "csv"
+		nameFilters: ["CSV (*.csv)", "vCard (*.vcf)"]
+		onAccepted: mainItem.exportContacts(selectedFile, String(selectedFile).toLowerCase().slice(-4) === ".vcf")
+	}
+	FileDialog {
+		id: importDialog
+		fileMode: FileDialog.OpenFile
+		nameFilters: ["CSV / vCard (*.csv *.vcf *.txt)"]
+		onAccepted: mainItem.importContacts(selectedFile)
 	}
 	function removeOwnContact(ramal) {
 		recentStore.ownContacts = JSON.stringify(ownContacts.filter(function (c) { return c.ramal !== ramal }))
@@ -286,6 +675,9 @@ Item {
 	// (copies of name + number) and the user's own contacts. No URL or a failed download: the last good list stays
 	// and nothing is shown (only the manual "Atualizar" tells the result).
 	property bool contactsLoading: false
+	// "missing": the activation has no contacts URL (old provisioning); "notfound": the server answered 404
+	property string contactsStatus: ""
+	readonly property bool contactsNotConfigured: contactsStatus === "missing" || contactsStatus === "notfound"
 	property double contactsFetchedAt: 0      // last download attempt that ended (ms), good or not
 	property int contactsRefreshSeconds: 1800
 	readonly property int contactsTabSeconds: Math.min(300, Math.floor(contactsRefreshSeconds / 2))
@@ -298,6 +690,9 @@ Item {
 	function fetchContacts(manual, why) {
 		var url = String(SettingsCpp.abratelContactsUrl || "").trim()
 		if (url.toLowerCase().indexOf("https://") !== 0 && url.toLowerCase().indexOf("http://") !== 0) {
+			if (contactsStatus !== "missing")
+				console.info("[Abratel] contatos da empresa: a ativação não tem abratel_contacts_url (lista não configurada)")
+			contactsStatus = "missing"
 			if (manual)
 				//: "Sem lista de contatos da empresa"
 				say(qsTr("abratel_contacts_no_source"), true)
@@ -313,6 +708,8 @@ Item {
 			mainItem.contactsLoading = false
 			mainItem.contactsFetchedAt = Date.now()
 			var ok = false
+			if (xhr.status === 404)
+				mainItem.contactsStatus = "notfound"
 			if (xhr.status === 200) {
 				try {
 					var data = JSON.parse(xhr.responseText)
@@ -326,6 +723,7 @@ Item {
 						var every = parseInt(data.atualizar_seg)
 						mainItem.contactsRefreshSeconds = every >= 30 && every <= 86400 ? every : 1800
 						ok = true
+						mainItem.contactsStatus = "ok"
 					}
 				} catch (e) {
 				}
@@ -368,6 +766,10 @@ Item {
 			accountsPanel.forceActiveFocus()
 		else if (shortcutsPanel.visible)
 			shortcutsPanel.forceActiveFocus()
+		else if (recordingsPanel.visible)
+			recordingsPanel.forceActiveFocus()
+		else if (supportPanel.visible)
+			return
 		else if (tabs.currentIndex === 0)
 			numberField.forceActiveFocus()
 		else if (!mainItem.activeFocus)
@@ -385,16 +787,17 @@ Item {
 				callInput.forceActiveFocus()
 				callInput.insert(callInput.cursorPosition, t)
 				event.accepted = true
-			} else if (t !== "+" && sendTones(callsModel.currentCall, t)) {
+			} else if (t !== "+" && sendTones(mainItem.activeCall(), t)) {
 				event.accepted = true
 			}
 			return
 		}
-		if (shortcutsPanel.visible || accountsPanel.visible)
+		if (panelOpen)
 			return
-		// (on the Contatos tab the field is the search: letters go there too)
-		if (t.length === 1 && ("0123456789*#+".indexOf(t) >= 0 || (tabs.currentIndex === 1 && t >= " "))) {
+		// (on the Contatos tab the field is the search; on Discar letters search the contacts by name)
+		if (t.length === 1 && ("0123456789*#+".indexOf(t) >= 0 || (tabs.currentIndex <= 1 && t >= " "))) {
 			numberBox.editText = numberBox.editText + t
+			keyBeep(t)
 			event.accepted = true
 		} else if (event.key === Qt.Key_Backspace) {
 			numberBox.editText = numberBox.editText.slice(0, -1)
@@ -427,12 +830,12 @@ Item {
 	//     that does not fit - the user's height comes back when the call ends. ---
 	readonly property int idleHeight: Math.max(440, 8 + 36 + line + 30 + line + dialColumn.implicitHeight + pad + 24)
 	readonly property int wantedHeight: Math.max(idleHeight,
-												 callPanel.visible ? Math.min(760, 30 + Math.ceil(callsView.contentHeight) + 2 * pad + 24) : 0)
+												 inCall ? Math.min(760, 30 + Math.ceil(callsView.contentHeight) + 2 * pad + 24) : 0)
 	function applyHeight() {
 		var w = mainItem.Window.window
 		if (!w)
 			return
-		if (!callPanel.visible && w.heightBeforeCall > 0) {
+		if (!inCall && w.heightBeforeCall > 0) {
 			// the call is over: back to the height the user had
 			var back = Math.max(idleHeight, w.heightBeforeCall)
 			w.minimumHeight = idleHeight
@@ -441,7 +844,7 @@ Item {
 			return
 		}
 		if (w.height < wantedHeight) {
-			if (callPanel.visible && w.heightBeforeCall === 0 && w.height >= idleHeight)
+			if (inCall && w.heightBeforeCall === 0 && w.height >= idleHeight)
 				w.heightBeforeCall = w.height
 			w.height = wantedHeight
 		}
@@ -478,6 +881,15 @@ Item {
 	property double dialedAt: 0
 	function callOrRedial() {
 		var typed = numberBox.editText.trim()
+		if (dialIsSearch) {
+			// letters: Enter calls the first contact found
+			if (dialMatches.length > 0)
+				dial(dialMatches[0].numero)
+			else
+				//: "Nenhum contato encontrado"
+				say(qsTr("abratel_dial_no_contact_found"), true)
+			return
+		}
 		if (typed.length > 0) {
 			// (one Enter may arrive twice, from the field and from the combo: the press that filled never also calls)
 			if (Date.now() - redialFilledAt < 60)
@@ -485,7 +897,7 @@ Item {
 			dial(typed)
 			return
 		}
-		if (tabs.currentIndex !== 0 || accountsPanel.visible || shortcutsPanel.visible || callPanel.visible)
+		if (tabs.currentIndex !== 0 || panelOpen || callPanel.visible)
 			return
 		// (...and the press that called never also brings the number back to the field it has just emptied)
 		if (Date.now() - dialedAt < 60)
@@ -503,12 +915,15 @@ Item {
 		number = (number || "").trim()
 		if (number.length === 0)
 			return
+		if (/[A-Za-zÀ-ÿ]/.test(number) && number.indexOf("@") < 0)
+			return
 		if (!mainItem.registered) {
 			//: "Ramal não conectado: não dá para ligar agora"
 			say(qsTr("abratel_dial_not_connected"), true)
 			return
 		}
 		rememberNumber(number)
+		browsing = false
 		UtilsCpp.createCall(number)
 		numberBox.editText = ""
 		dialedAt = Date.now()
@@ -572,8 +987,8 @@ Item {
 		property string letters: ""
 		signal clicked
 		signal longPressed
-		implicitWidth: 60
-		implicitHeight: 42
+		implicitWidth: 44
+		implicitHeight: 36
 		radius: 6
 		color: keyArea.pressed ? Qt.darker(DefaultStyle.grey_100, 1.12) : keyArea.containsMouse ? Qt.darker(DefaultStyle.grey_100, 1.05) : DefaultStyle.grey_100
 		border.width: activeFocus ? 2 : 0
@@ -763,6 +1178,39 @@ Item {
 				height: 12
 				radius: 6
 				color: DefaultStyle.main1_500_main
+			}
+		}
+	}
+
+	// Live level of the microphone / speaker during a call: icon + bar that moves with the volume
+	component LevelMeter: RowLayout {
+		id: meter
+		property string iconSource
+		property real level: 0
+		property string name
+		spacing: 4
+		Accessible.role: Accessible.Indicator
+		Accessible.name: name
+		EffectImage {
+			Layout.preferredWidth: 13
+			Layout.preferredHeight: 13
+			imageSource: meter.iconSource
+			colorizationColor: DefaultStyle.main2_500_main
+			fillMode: Image.PreserveAspectFit
+		}
+		Rectangle {
+			Layout.fillWidth: true
+			Layout.preferredHeight: 6
+			radius: 3
+			color: DefaultStyle.main2_200
+			Rectangle {
+				height: parent.height
+				radius: 3
+				width: Math.max(0, Math.min(1, meter.level)) * parent.width
+				color: meter.level > 0.9 ? DefaultStyle.danger_500_main : meter.level > 0.7 ? "#e0a800" : DefaultStyle.success_500_main
+				Behavior on width {
+					NumberAnimation { duration: 90 }
+				}
 			}
 		}
 	}
@@ -1004,7 +1452,12 @@ Item {
 						color: DefaultStyle.main2_400
 						font.pixelSize: 18
 					}
-					onTextEdited: numberBox.editText = text
+					onTextEdited: {
+						var grew = text.length === numberBox.editText.length + 1
+						numberBox.editText = text
+						if (grew && cursorPosition > 0)
+							mainItem.keyBeep(text.charAt(cursorPosition - 1))
+					}
 					onAccepted: mainItem.callOrRedial()
 				}
 				// discreet chevron for the recent numbers (only when there are any)
@@ -1076,9 +1529,14 @@ Item {
 						onTriggered: accountsPanel.open()
 					}
 					Control.MenuItem {
-						//: "Ajuda"
-						text: qsTr("abratel_menu_help")
-						onTriggered: auxWindow.open("help")
+						//: "Gravações"
+						text: qsTr("abratel_menu_recordings")
+						onTriggered: recordingsPanel.open()
+					}
+					Control.MenuItem {
+						//: "Suporte"
+						text: qsTr("abratel_menu_support")
+						onTriggered: supportPanel.open()
 					}
 					Control.MenuItem {
 						//: "Sair"
@@ -1120,7 +1578,9 @@ Item {
 					required property int index
 					required property string modelData
 					// (while a panel covers the tabs, none is drawn as the current one)
-					property bool selected: tabs.currentIndex === index && !accountsPanel.visible && !shortcutsPanel.visible
+					property bool selected: tabs.currentIndex === index && !mainItem.panelOpen
+					// Discar during a call: green ("ocupado") with the time of the call
+					property bool busy: index === 0 && mainItem.inCall
 					property int missed: index === 2 && mainItem.account && mainItem.account.core ? (mainItem.account.core.unreadCallNotifications || 0) : 0
 					objectName: "mainTab" + index
 					Layout.fillWidth: true
@@ -1132,12 +1592,25 @@ Item {
 					Keys.onReturnPressed: mainItem.showTab(index)
 					Keys.onSpacePressed: mainItem.showTab(index)
 					Accessible.onPressAction: mainItem.showTab(index)
+					Rectangle {
+						anchors.fill: parent
+						anchors.margins: 2
+						radius: 4
+						visible: tab.busy
+						color: mainItem.cGreen
+						opacity: tab.selected && !mainItem.browsing ? 0.22 : 0.14
+					}
 					Text {
+						objectName: tab.busy ? "dialTabCallTimer" : ""
 						anchors.centerIn: parent
-						text: tab.modelData + (tab.missed > 0 ? " (" + tab.missed + ")" : "")
-						color: tab.selected ? mainItem.cBrand : tab.missed > 0 ? mainItem.cRed : mainItem.cMuted
-						font.pixelSize: 13
-						font.weight: tab.selected ? 700 : 500
+						Accessible.name: text
+						width: Math.min(implicitWidth, parent.width - 4)
+						elide: Text.ElideRight
+						text: tab.busy ? tab.modelData + " " + (mainItem.callDuration > 0 ? UtilsCpp.formatElapsedTime(mainItem.callDuration) : "•")
+							  : tab.modelData + (tab.missed > 0 ? " (" + tab.missed + ")" : "")
+						color: tab.busy ? Qt.darker(mainItem.cGreen, 1.25) : tab.selected ? mainItem.cBrand : tab.missed > 0 ? mainItem.cRed : mainItem.cMuted
+						font.pixelSize: tab.busy ? 12 : 13
+						font.weight: tab.selected || tab.busy ? 700 : 500
 					}
 					Rectangle {
 						anchors.bottom: parent.bottom
@@ -1176,6 +1649,75 @@ Item {
 
 				// ---------- Discar ----------
 				Item {
+					// letters in the number field: the contacts found by name, over the keypad
+					Rectangle {
+						id: dialSearch
+						objectName: "dialSearchResults"
+						anchors.fill: parent
+						z: 2
+						visible: mainItem.dialIsSearch
+						color: DefaultStyle.grey_0
+						ListView {
+							id: dialSearchList
+							anchors.fill: parent
+							anchors.topMargin: 4
+							clip: true
+							boundsBehavior: Flickable.StopAtBounds
+							model: mainItem.dialMatches
+							delegate: Rectangle {
+								id: matchRow
+								required property var modelData
+								required property int index
+								width: dialSearchList.width
+								height: 36
+								color: matchArea.containsMouse ? mainItem.cKey : index % 2 === 1 ? DefaultStyle.grey_100 : "transparent"
+								Accessible.role: Accessible.Button
+								Accessible.name: matchRow.modelData.nome
+								Accessible.onPressAction: mainItem.dial(matchRow.modelData.numero)
+								MouseArea {
+									id: matchArea
+									anchors.fill: parent
+									hoverEnabled: true
+									cursorShape: Qt.PointingHandCursor
+									onClicked: mainItem.dial(matchRow.modelData.numero)
+								}
+								Column {
+									anchors.left: parent.left
+									anchors.right: parent.right
+									anchors.leftMargin: mainItem.pad
+									anchors.rightMargin: mainItem.pad
+									anchors.verticalCenter: parent.verticalCenter
+									Text {
+										width: parent.width
+										text: matchRow.modelData.nome
+										color: mainItem.cText
+										font.pixelSize: 13
+										font.weight: 500
+										elide: Text.ElideRight
+									}
+									Text {
+										width: parent.width
+										text: matchRow.modelData.numero
+										color: mainItem.cMuted
+										font.pixelSize: 11
+										elide: Text.ElideRight
+									}
+								}
+							}
+							Text {
+								objectName: "dialSearchEmpty"
+								anchors.centerIn: parent
+								width: parent.width - 2 * mainItem.pad
+								horizontalAlignment: Text.AlignHCenter
+								wrapMode: Text.WordWrap
+								visible: dialSearchList.count === 0
+								//: "Nenhum contato encontrado"
+								text: qsTr("abratel_dial_no_contact_found")
+								color: mainItem.cMuted
+								font.pixelSize: 12
+							}
+						}
+					}
 					ColumnLayout {
 						id: dialColumn
 						// one blank line below the tabs; in a wide window the keypad stops stretching and stays centred
@@ -1191,7 +1733,7 @@ Item {
 						GridLayout {
 							Layout.fillWidth: true
 							Layout.fillHeight: true
-							Layout.maximumHeight: 5 * 60 + 4 * 6
+							Layout.maximumHeight: 5 * 50 + 4 * 6
 							columns: 3
 							columnSpacing: 6
 							rowSpacing: 6
@@ -1209,7 +1751,10 @@ Item {
 									Layout.preferredWidth: 1
 									label: modelData.k
 									letters: modelData.l
-									onClicked: numberBox.editText = numberBox.editText + modelData.k
+									onClicked: {
+										numberBox.editText = numberBox.editText + modelData.k
+										mainItem.keyBeep(modelData.k)
+									}
 									onLongPressed: numberBox.editText = numberBox.editText + (modelData.k === "0" ? "+" : modelData.k)
 								}
 							}
@@ -1217,16 +1762,16 @@ Item {
 								Layout.fillWidth: true
 								Layout.fillHeight: true
 								Layout.preferredWidth: 1
-								implicitWidth: 60
-								implicitHeight: 40
+								implicitWidth: 44
+								implicitHeight: 36
 							}
 							Rectangle {
 								id: callKey
 								Layout.fillWidth: true
 								Layout.fillHeight: true
 								Layout.preferredWidth: 1
-								implicitWidth: 60
-								implicitHeight: 40
+								implicitWidth: 44
+								implicitHeight: 36
 								radius: 6
 								color: callArea.pressed ? Qt.darker(mainItem.cGreen, 1.15) : callArea.containsMouse ? Qt.darker(mainItem.cGreen, 1.06) : mainItem.cGreen
 								border.width: activeFocus ? 2 : 0
@@ -1259,8 +1804,8 @@ Item {
 								Layout.fillWidth: true
 								Layout.fillHeight: true
 								Layout.preferredWidth: 1
-								implicitWidth: 60
-								implicitHeight: 40
+								implicitWidth: 44
+								implicitHeight: 36
 								radius: 6
 								color: eraseArea.pressed ? mainItem.cKey : "transparent"
 								activeFocusOnTab: true
@@ -1420,6 +1965,52 @@ Item {
 					ColumnLayout {
 						anchors.fill: parent
 						spacing: 0
+						// the activation has no company contacts list (old provisioning) or the server does not have it
+						Rectangle {
+							objectName: "contactsNotConfigured"
+							visible: mainItem.contactsNotConfigured
+							Layout.fillWidth: true
+							Layout.margins: mainItem.pad
+							Layout.preferredHeight: notConfiguredColumn.implicitHeight + 16
+							radius: 6
+							color: DefaultStyle.grey_100
+							border.width: 1
+							border.color: DefaultStyle.main2_300
+							ColumnLayout {
+								id: notConfiguredColumn
+								anchors.left: parent.left
+								anchors.right: parent.right
+								anchors.top: parent.top
+								anchors.margins: 8
+								spacing: 6
+								Text {
+									Layout.fillWidth: true
+									//: "Lista de contatos da empresa não configurada"
+									text: qsTr("abratel_contacts_not_configured")
+									color: mainItem.cText
+									font.pixelSize: 12
+									font.weight: 700
+									wrapMode: Text.WordWrap
+								}
+								Text {
+									Layout.fillWidth: true
+									//: "Renove a ativação deste ramal no portal (entre com usuário, senha e o código de verificação)."
+									text: qsTr("abratel_contacts_not_configured_hint")
+									color: mainItem.cMuted
+									font.pixelSize: 11
+									wrapMode: Text.WordWrap
+								}
+								FlatButton {
+									Layout.fillWidth: true
+									Layout.preferredHeight: 28
+									baseColor: mainItem.cBrand
+									labelColor: DefaultStyle.grey_0
+									//: "Abrir o portal"
+									label: qsTr("abratel_open_portal")
+									onClicked: Qt.openUrlExternally(mainItem.portalLink)
+								}
+							}
+						}
 						ListView {
 							id: contactsView
 							Layout.fillWidth: true
@@ -1615,6 +2206,32 @@ Item {
 									label: qsTr("abratel_contacts_refresh")
 									onClicked: mainItem.fetchContacts(true)
 								}
+								// export / import of the user's own contacts
+								FlatButton {
+									id: contactsMoreButton
+									visible: !contactForm.expanded
+									Layout.preferredWidth: 28
+									Layout.preferredHeight: 28
+									//: "Exportar / importar"
+									label: qsTr("abratel_contacts_export_import")
+									showLabel: false
+									iconSource: AppIcons.verticalDots
+									onClicked: contactsFileMenu.popup(contactsMoreButton, 0, -contactsFileMenu.implicitHeight)
+									Control.Menu {
+										id: contactsFileMenu
+										popupType: Control.Popup.Item
+										Control.MenuItem {
+											//: "Exportar meus contatos"
+											text: qsTr("abratel_contacts_export")
+											onTriggered: exportDialog.open()
+										}
+										Control.MenuItem {
+											//: "Importar contatos"
+											text: qsTr("abratel_contacts_import")
+											onTriggered: importDialog.open()
+										}
+									}
+								}
 								FlatButton {
 									visible: !contactForm.expanded && mainItem.hiddenCount > 0
 									Layout.fillWidth: true
@@ -1650,7 +2267,8 @@ Item {
 							property string number: UtilsCpp.getUsername(entry.core.remoteAddress)
 							width: historyView.width
 							height: 38
-							color: historyArea.containsMouse ? mainItem.cKey : "transparent"
+							// one row in two with a light grey background
+							color: historyArea.containsMouse ? mainItem.cKey : index % 2 === 1 ? DefaultStyle.grey_100 : "transparent"
 							MouseArea {
 								id: historyArea
 								anchors.fill: parent
@@ -1745,7 +2363,7 @@ Item {
 				property int transport: LinphoneEnums.TransportType.Udp
 				onVisibleChanged: mainItem.grabFocus()
 				function open() {
-					shortcutsPanel.visible = false
+					mainItem.closePanels()
 					adding = false
 					waiting = false
 					visible = true
@@ -1861,6 +2479,18 @@ Item {
 										maximumLineCount: 1
 										elide: Text.ElideRight
 									}
+								}
+								FlatButton {
+									Layout.preferredWidth: 24
+									Layout.preferredHeight: 26
+									//: "Reconectar"
+									label: qsTr("abratel_reconnect")
+									showLabel: false
+									iconSource: AppIcons.reloadArrow
+									labelColor: mainItem.cMuted
+									baseColor: "transparent"
+									enabled: !mainItem.reconnecting
+									onClicked: mainItem.reconnect(accountRow.acc)
 								}
 								FlatButton {
 									Layout.preferredWidth: 58
@@ -2011,7 +2641,7 @@ Item {
 					var all = mainItem.allShortcuts
 					for (var i = 0; i < all.length; ++i)
 						shortcutEdit.append({ fixo: all[i].fixo, nome: all[i].nome, numero: all[i].numero, tipo: all[i].tipo, ativo: all[i].ativo })
-					accountsPanel.visible = false
+					mainItem.closePanels()
 					visible = true
 				}
 				function addRow() {
@@ -2102,7 +2732,7 @@ Item {
 								onTextEdited: shortcutEdit.setProperty(shortcutRow.index, "nome", text)
 							}
 							SmallField {
-								Layout.preferredWidth: 62
+								Layout.preferredWidth: 50
 								enabled: shortcutRow.fixo.length === 0
 								text: shortcutRow.numero
 								//: "Número"
@@ -2110,8 +2740,9 @@ Item {
 								onTextEdited: shortcutEdit.setProperty(shortcutRow.index, "numero", text)
 							}
 							FlatButton {
-								Layout.preferredWidth: 74
+								Layout.preferredWidth: 56
 								Layout.preferredHeight: 26
+								labelSize: 10
 								enabled: shortcutRow.fixo.length === 0
 								//: "Ligar" / "Tons DTMF"
 								label: shortcutRow.tipo === "dtmf" ? qsTr("abratel_shortcut_type_dtmf") : qsTr("abratel_shortcut_type_call")
@@ -2165,6 +2796,351 @@ Item {
 				}
 			}
 
+			// ---------- Gravações: the recordings of the calls (folder of the recordings) ----------
+			Rectangle {
+				id: recordingsPanel
+				anchors.fill: parent
+				visible: false
+				color: DefaultStyle.grey_0
+				property var files: []
+				onVisibleChanged: mainItem.grabFocus()
+				function open() {
+					mainItem.closePanels()
+					files = UtilsCpp.abratelRecordings()
+					visible = true
+				}
+				function sizeText(bytes) {
+					return bytes >= 1048576 ? (bytes / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(bytes / 1024)) + " KB"
+				}
+				ColumnLayout {
+					anchors.fill: parent
+					anchors.margins: mainItem.pad
+					spacing: 6
+					Text {
+						Layout.fillWidth: true
+						//: "Gravações"
+						text: qsTr("abratel_menu_recordings")
+						color: mainItem.cText
+						font.pixelSize: 14
+						font.weight: 700
+					}
+					Text {
+						Layout.fillWidth: true
+						text: UtilsCpp.getCaptureDirpaths()
+						color: mainItem.cMuted
+						font.pixelSize: 10
+						wrapMode: Text.WrapAnywhere
+					}
+					ListView {
+						id: recordingsList
+						Layout.fillWidth: true
+						Layout.fillHeight: true
+						clip: true
+						boundsBehavior: Flickable.StopAtBounds
+						Control.ScrollBar.vertical: Control.ScrollBar {}
+						model: recordingsPanel.files
+						delegate: Rectangle {
+							id: recRow
+							required property var modelData
+							required property int index
+							width: recordingsList.width
+							height: 40
+							color: index % 2 === 1 ? DefaultStyle.grey_100 : "transparent"
+							RowLayout {
+								anchors.fill: parent
+								anchors.leftMargin: 4
+								anchors.rightMargin: 2
+								spacing: 4
+								ColumnLayout {
+									Layout.fillWidth: true
+									spacing: 0
+									Text {
+										Layout.fillWidth: true
+										text: recRow.modelData.name
+										Accessible.name: text
+										color: mainItem.cText
+										font.pixelSize: 11
+										font.weight: 500
+										elide: Text.ElideMiddle
+									}
+									Text {
+										Layout.fillWidth: true
+										text: UtilsCpp.formatDate(recRow.modelData.date) + "  ·  " + recordingsPanel.sizeText(recRow.modelData.size)
+										color: mainItem.cMuted
+										font.pixelSize: 10
+										elide: Text.ElideRight
+									}
+								}
+								FlatButton {
+									Layout.preferredWidth: 28
+									Layout.preferredHeight: 26
+									//: "Ouvir"
+									label: qsTr("abratel_recording_play")
+									showLabel: false
+									iconSource: AppIcons.playFill
+									labelColor: mainItem.cBrand
+									baseColor: "transparent"
+									onClicked: Qt.openUrlExternally(recRow.modelData.url)
+								}
+							}
+						}
+						Text {
+							anchors.centerIn: parent
+							visible: recordingsList.count === 0
+							//: "Nenhuma gravação"
+							text: qsTr("abratel_recordings_empty")
+							color: mainItem.cMuted
+							font.pixelSize: 12
+						}
+					}
+					RowLayout {
+						Layout.fillWidth: true
+						Layout.fillHeight: false
+						spacing: 6
+						FlatButton {
+							Layout.fillWidth: true
+							Layout.preferredWidth: 1
+							Layout.preferredHeight: 28
+							//: "Abrir a pasta"
+							label: qsTr("abratel_recordings_open_folder")
+							onClicked: Qt.openUrlExternally("file:///" + UtilsCpp.getCaptureDirpaths().replace(/\\/g, "/"))
+						}
+						FlatButton {
+							Layout.fillWidth: true
+							Layout.preferredWidth: 1
+							Layout.preferredHeight: 28
+							//: "Fechar"
+							label: qsTr("abratel_close")
+							onClicked: recordingsPanel.visible = false
+						}
+					}
+				}
+			}
+
+			// ---------- Suporte: a message to the Abratel (opens a ticket), with the configuration and the logs ----------
+			Rectangle {
+				id: supportPanel
+				anchors.fill: parent
+				visible: false
+				color: DefaultStyle.grey_0
+				property bool sending: false
+				property string result: ""
+				property bool resultIsError: false
+				property bool offerPortal: false
+				function open() {
+					mainItem.closePanels()
+					//: "Suporte do Abratel Phone - Ramal %1"
+					supportSubject.text = qsTr("abratel_support_subject_default").arg(mainItem.extension)
+					supportMessage.text = ""
+					result = ""
+					offerPortal = false
+					sending = false
+					visible = true
+					supportFocus.restart()
+				}
+				// (after the menu closes and gives the focus back)
+				Timer {
+					id: supportFocus
+					interval: 250
+					onTriggered: supportMessage.forceActiveFocus()
+				}
+				function finish(text, isError, portal) {
+					sending = false
+					result = text
+					resultIsError = isError
+					offerPortal = portal === true
+				}
+				function send() {
+					if (supportMessage.text.trim().length === 0) {
+						//: "Escreva a mensagem"
+						finish(qsTr("abratel_support_missing_message"), true)
+						return
+					}
+					sending = true
+					result = ""
+					// (the data are read here, on the click: the logs of right now)
+					var d = UtilsCpp.abratelSupportData(supportSendLogs.checked)
+					if (!d.chave || String(d.chave).length === 0) {
+						//: "Esta ativação não tem a chave do suporte. Renove a ativação no portal e tente de novo."
+						finish(qsTr("abratel_support_no_key"), true, true)
+						return
+					}
+					var anexos = []
+					if (supportSendLogs.checked) {
+						if (d.config && d.config.length > 0)
+							anexos.push({ nome: "linphonerc.txt", conteudo: d.config })
+						if (d.log && d.log.length > 0)
+							anexos.push({ nome: d.logName || "log.gz", conteudo: d.log })
+					}
+					var body = {
+						chave: d.chave,
+						mensagem: supportMessage.text.trim(),
+						assunto: supportSubject.text.trim(),
+						contato: { nome: supportName.text.trim(), telefone: supportPhone.text.trim() },
+						plataforma: "windows",
+						info: { app: Qt.application.version, windows: d.windows, registrado: mainItem.registered, rede: d.rede },
+						enviarConfig: supportSendLogs.checked,
+						anexos: anexos
+					}
+					var url = d.url && String(d.url).length > 0 ? String(d.url) : "https://portal.abratel.com.br/app/suporte"
+					console.info("[Abratel] suporte: enviando (" + anexos.length + " anexo(s): " + anexos.map(function (a) { return a.nome + " " + Math.round(a.conteudo.length * 3 / 4) + " bytes" }).join(", ") + ")")
+					var xhr = new XMLHttpRequest()
+					xhr.onreadystatechange = function () {
+						if (xhr.readyState !== XMLHttpRequest.DONE)
+							return
+						var numero = ""
+						var erro = ""
+						try {
+							var r = JSON.parse(xhr.responseText)
+							numero = String(r.numero || (r.ticket && r.ticket.numero) || "")
+							erro = String(r.erro || r.error || r.message || "")
+						} catch (e) {
+						}
+						console.info("[Abratel] suporte: resposta HTTP " + xhr.status + (numero ? ", chamado " + numero : ""))
+						if (xhr.status >= 200 && xhr.status < 300)
+							//: "Chamado nº %1 aberto. A Abratel vai responder em breve."
+							supportPanel.finish(numero.length > 0 ? qsTr("abratel_support_sent").arg(numero) : qsTr("abratel_support_sent_no_number"), false)
+						else if (xhr.status === 401 || xhr.status === 403)
+							//: "A chave do suporte não foi aceita. Renove a ativação no portal."
+							supportPanel.finish(qsTr("abratel_support_bad_key"), true, true)
+						else
+							//: "Não foi possível enviar (%1). Tente de novo."
+							supportPanel.finish(qsTr("abratel_support_failed").arg(xhr.status > 0 ? "HTTP " + xhr.status + (erro ? ": " + erro : "") : qsTr("abratel_support_no_network")), true)
+					}
+					xhr.open("POST", url)
+					xhr.setRequestHeader("Content-Type", "application/json")
+					xhr.setRequestHeader("Accept", "application/json")
+					xhr.send(JSON.stringify(body))
+				}
+				Flickable {
+					anchors.fill: parent
+					anchors.margins: mainItem.pad
+					contentHeight: supportColumn.implicitHeight
+					clip: true
+					boundsBehavior: Flickable.StopAtBounds
+					Control.ScrollBar.vertical: Control.ScrollBar {}
+					ColumnLayout {
+						id: supportColumn
+						width: parent.width
+						spacing: 5
+						Text {
+							Layout.fillWidth: true
+							//: "Suporte"
+							text: qsTr("abratel_menu_support")
+							color: mainItem.cText
+							font.pixelSize: 14
+							font.weight: 700
+						}
+						SmallField {
+							id: supportSubject
+							objectName: "supportSubject"
+							Layout.fillWidth: true
+							//: "Assunto"
+							placeholderText: qsTr("abratel_support_subject")
+							Accessible.name: placeholderText
+						}
+						Control.TextArea {
+							id: supportMessage
+							objectName: "supportMessage"
+							Layout.fillWidth: true
+							Layout.preferredHeight: 96
+							wrapMode: TextEdit.Wrap
+							font.pixelSize: 12
+							color: DefaultStyle.main2_700
+							//: "Descreva o problema"
+							placeholderText: qsTr("abratel_support_message")
+							placeholderTextColor: DefaultStyle.main2_400
+							Accessible.name: placeholderText
+							background: Rectangle {
+								radius: 5
+								color: DefaultStyle.grey_0
+								border.width: 1
+								border.color: supportMessage.activeFocus ? DefaultStyle.main1_500_main : DefaultStyle.main2_200
+							}
+						}
+						SmallField {
+							id: supportName
+							Layout.fillWidth: true
+							//: "Seu nome (opcional)"
+							placeholderText: qsTr("abratel_support_name")
+							Accessible.name: placeholderText
+						}
+						SmallField {
+							id: supportPhone
+							Layout.fillWidth: true
+							//: "Telefone para contato (opcional)"
+							placeholderText: qsTr("abratel_support_phone")
+							Accessible.name: placeholderText
+						}
+						RowLayout {
+							Layout.fillWidth: true
+							spacing: 6
+							Tick {
+								id: supportSendLogs
+								Layout.alignment: Qt.AlignTop
+								checked: true
+								name: qsTr("abratel_support_send_logs")
+								onToggled: checked = !checked
+							}
+							Text {
+								Layout.fillWidth: true
+								//: "Enviar configurações e registros (logs) para a Abratel — recomendado"
+								text: qsTr("abratel_support_send_logs")
+								color: mainItem.cText
+								font.pixelSize: 11
+								wrapMode: Text.WordWrap
+								MouseArea {
+									anchors.fill: parent
+									onClicked: supportSendLogs.checked = !supportSendLogs.checked
+								}
+							}
+						}
+						Text {
+							objectName: "supportResult"
+							visible: supportPanel.result.length > 0 || supportPanel.sending
+							Layout.fillWidth: true
+							//: "Enviando..."
+							text: supportPanel.sending ? qsTr("abratel_support_sending") : supportPanel.result
+							Accessible.name: text
+							color: supportPanel.resultIsError && !supportPanel.sending ? mainItem.cRed : mainItem.cGreen
+							font.pixelSize: 12
+							font.weight: 700
+							wrapMode: Text.WordWrap
+						}
+						FlatButton {
+							visible: supportPanel.offerPortal
+							Layout.fillWidth: true
+							Layout.preferredHeight: 28
+							//: "Renovar a ativação no portal"
+							label: qsTr("abratel_support_renew")
+							onClicked: Qt.openUrlExternally(mainItem.portalLink)
+						}
+						RowLayout {
+							Layout.fillWidth: true
+							spacing: 6
+							FlatButton {
+								Layout.fillWidth: true
+								Layout.preferredWidth: 1
+								Layout.preferredHeight: 28
+								enabled: !supportPanel.sending
+								baseColor: mainItem.cBrand
+								labelColor: DefaultStyle.grey_0
+								//: "Enviar"
+								label: qsTr("abratel_support_send")
+								onClicked: supportPanel.send()
+							}
+							FlatButton {
+								Layout.fillWidth: true
+								Layout.preferredWidth: 1
+								Layout.preferredHeight: 28
+								label: qsTr("abratel_close")
+								onClicked: supportPanel.visible = false
+							}
+						}
+					}
+				}
+			}
+
 			// ---------- Calls (incoming / outgoing / running), inside the same window ----------
 			Rectangle {
 				id: callPanel
@@ -2178,15 +3154,13 @@ Item {
 						w.raise()
 						w.requestActivate()
 					}
-					if (visible)
-						mainItem.sentDigits = ""
-					else
+					if (!visible)
 						mainItem.callInput = null
 					mainItem.applyHeight()
 					mainItem.grabFocus()
 				}
 				// (the list's haveCall flag is still false while the first call is being added: count the rows instead)
-				visible: callsView.count > 0
+				visible: mainItem.inCall && !mainItem.browsing
 				color: DefaultStyle.grey_0
 				ListView {
 					id: callsView
@@ -2196,6 +3170,50 @@ Item {
 					clip: true
 					boundsBehavior: Flickable.StopAtBounds
 					model: callsModel
+					// two calls or more: how many, "Juntar" (3-way call) and, in the 3-way call, "Desligar todas"
+					header: Item {
+						width: callsView.width
+						height: mainItem.liveCalls > 1 ? multiRow.implicitHeight + 10 : 0
+						visible: mainItem.liveCalls > 1
+						RowLayout {
+							id: multiRow
+							anchors.left: parent.left
+							anchors.right: parent.right
+							spacing: 4
+							Text {
+								Layout.fillWidth: true
+								//: "%1 chamadas"
+								text: qsTr("abratel_calls_count").arg(mainItem.liveCalls)
+								color: mainItem.cText
+								font.pixelSize: 12
+								font.weight: 700
+								elide: Text.ElideRight
+							}
+							FlatButton {
+								objectName: "callsMergeButton"
+								visible: mainItem.confCalls < mainItem.liveCalls
+								Layout.preferredHeight: 26
+								//: "Juntar"
+								label: qsTr("abratel_calls_merge")
+								iconSource: AppIcons.arrowsMerge
+								baseColor: mainItem.cBrand
+								labelColor: DefaultStyle.grey_0
+								onClicked: {
+									console.info("[Abratel] chamadas: juntar " + mainItem.liveCalls + " chamadas (conferência a três)")
+									callsModel.lMergeAll()
+								}
+							}
+							FlatButton {
+								visible: mainItem.confCalls > 0
+								Layout.preferredHeight: 26
+								//: "Desligar todas"
+								label: qsTr("abratel_calls_hangup_all")
+								baseColor: mainItem.cRed
+								labelColor: DefaultStyle.grey_0
+								onClicked: mainItem.hangupAll()
+							}
+						}
+					}
 					delegate: Rectangle {
 						id: card
 						property var call: modelData
@@ -2209,6 +3227,37 @@ Item {
 						property string number: call && call.core ? UtilsCpp.getUsername(call.core.remoteAddress) : ""
 						property string name: mainItem.contactName(number).length > 0 ? mainItem.contactName(number)
 											  : call && call.core && call.core.remoteName && call.core.remoteName.indexOf("@") < 0 ? call.core.remoteName : ""
+						// several calls: the ones on hold and the ones in the 3-way call are one compact row each
+						property bool held: callState === LinphoneEnums.CallState.Paused || callState === LinphoneEnums.CallState.Pausing
+						property bool inConf: call && call.core ? call.core.isConference : false
+						property bool compact: mainItem.liveCalls > 1 && (held || inConf) && !ended
+						onHeldChanged: mainItem.updateCalls()
+						onInConfChanged: mainItem.updateCalls()
+						onEndedChanged: {
+							mainItem.updateCalls()
+							if (ended && !held && mainItem.liveCalls >= 1)
+								leftoverTimer.restart()
+						}
+						onIncomingChanged: {
+							if (incoming) {
+								// a call arriving is always shown, even while Contatos / Histórico or a panel is open
+								mainItem.browsing = false
+								mainItem.closePanels()
+							}
+						}
+						Component.onCompleted: {
+							mainItem.registerCard(card, true)
+							autoRecord()
+							if (incoming) {
+								mainItem.browsing = false
+								mainItem.closePanels()
+							}
+						}
+						Component.onDestruction: {
+							mainItem.registerCard(card, false)
+							if (mainItem.callInput === transferField)
+								mainItem.callInput = null
+						}
 						// Recording is the user's choice: the "Gravar" button below starts / stops it for this call.
 						// Only with "Gravar todas as chamadas" turned on in Settings (off by default) it starts by itself
 						// when the call is answered.
@@ -2229,7 +3278,6 @@ Item {
 								call.core.lStartRecording()
 						}
 						onCallStateChanged: autoRecord()
-						Component.onCompleted: autoRecord()
 						// the DTMF keypad is open on every new call ("Teclado" hides / shows it)
 						property bool showPad: true
 						property bool showTransfer: false
@@ -2247,7 +3295,6 @@ Item {
 								mainItem.grabFocus()
 							}
 						}
-						Component.onDestruction: if (mainItem.callInput === transferField) mainItem.callInput = null
 						function submitInput() {
 							var target = transferField.text.trim()
 							if (target.length === 0)
@@ -2255,6 +3302,9 @@ Item {
 							if (showNewCall) {
 								showNewCall = false
 								transferField.text = ""
+								// this call goes on hold (the other side hears the hold) and the new one starts
+								if (callState === LinphoneEnums.CallState.StreamsRunning && !call.core.paused)
+									call.core.lSetPaused(true)
 								mainItem.dial(target)
 							} else {
 								startTransfer(target)
@@ -2299,11 +3349,61 @@ Item {
 						}
 						width: Math.min(callsView.width, mainItem.maxContentWidth)
 						x: Math.round((callsView.width - width) / 2)
-						height: cardLayout.implicitHeight + 20
+						height: compact ? 46 : cardLayout.implicitHeight + 20
 						radius: 8
 						color: mainItem.cKey
+						// compact row: name, state, "Retomar" (switch to this call) and "Encerrar" (hang up this one)
+						RowLayout {
+							visible: card.compact
+							anchors.fill: parent
+							anchors.leftMargin: 10
+							anchors.rightMargin: 6
+							spacing: 4
+							ColumnLayout {
+								Layout.fillWidth: true
+								spacing: 0
+								Text {
+									Layout.fillWidth: true
+									text: mainItem.ext(card.name.length > 0 ? card.name : card.number)
+									color: mainItem.cText
+									font.pixelSize: 13
+									font.weight: 700
+									elide: Text.ElideRight
+								}
+								Text {
+									Layout.fillWidth: true
+									//: "Na conferência"
+									text: card.inConf ? qsTr("abratel_call_in_conference") + "  ·  " + UtilsCpp.formatElapsedTime(card.call.core.duration) : mainItem.callStateText(card.call)
+									color: card.held ? mainItem.cBrand : mainItem.cMuted
+									font.pixelSize: 11
+									elide: Text.ElideRight
+								}
+							}
+							FlatButton {
+								visible: card.held && !card.inConf
+								Layout.preferredHeight: 28
+								//: "Retomar"
+								label: qsTr("abratel_call_resume")
+								iconSource: AppIcons.phone
+								baseColor: mainItem.cGreen
+								labelColor: DefaultStyle.grey_0
+								onClicked: mainItem.switchTo(card)
+							}
+							FlatButton {
+								Layout.preferredWidth: 30
+								Layout.preferredHeight: 28
+								//: "Encerrar esta chamada"
+								label: qsTr("abratel_call_hangup_this")
+								showLabel: false
+								iconSource: AppIcons.endCall
+								baseColor: mainItem.cRed
+								labelColor: DefaultStyle.grey_0
+								onClicked: card.call.core.lTerminate()
+							}
+						}
 						ColumnLayout {
 							id: cardLayout
+							visible: !card.compact
 							anchors.left: parent.left
 							anchors.right: parent.right
 							anchors.top: parent.top
@@ -2329,22 +3429,145 @@ Item {
 							}
 							Row {
 								Layout.alignment: Qt.AlignHCenter
-								spacing: 0
+								spacing: 6
 								Text {
+									anchors.verticalCenter: parent.verticalCenter
 									text: mainItem.callStateText(card.call)
 									color: card.incoming ? mainItem.cBrand : mainItem.cMuted
 									font.pixelSize: 13
 									font.weight: 500
 								}
-								// shown only while this call is really being recorded
-								Text {
+								// quality of the audio, like the mobile app: bars; a click shows the details
+								Rectangle {
+									id: qualityButton
+									property var stats: card.call && card.call.core ? card.call.core.abratelStats : ({})
+									property int bars: mainItem.qualityBars(stats)
+									visible: card.running
+									anchors.verticalCenter: parent.verticalCenter
+									width: 26
+									height: 20
+									radius: 4
+									color: qualityArea.containsMouse ? DefaultStyle.grey_0 : "transparent"
+									Accessible.role: Accessible.Button
+									//: "Qualidade da chamada"
+									Accessible.name: qsTr("abratel_call_quality")
+									Accessible.onPressAction: qualityPopup.open()
+									Row {
+										anchors.centerIn: parent
+										spacing: 2
+										Repeater {
+											model: 4
+											Rectangle {
+												required property int index
+												anchors.bottom: parent.bottom
+												width: 4
+												height: 5 + index * 3
+												radius: 1
+												color: qualityButton.bars < 0 ? DefaultStyle.main2_300
+													   : index < qualityButton.bars ? (qualityButton.bars >= 3 ? mainItem.cGreen : qualityButton.bars === 2 ? "#e0a800" : mainItem.cRed)
+													   : DefaultStyle.main2_200
+											}
+										}
+									}
+									MouseArea {
+										id: qualityArea
+										anchors.fill: parent
+										hoverEnabled: true
+										cursorShape: Qt.PointingHandCursor
+										onClicked: qualityPopup.opened ? qualityPopup.close() : qualityPopup.open()
+									}
+									Control.Popup {
+										id: qualityPopup
+										popupType: Control.Popup.Item
+										x: Math.round(qualityButton.width / 2 - width / 2)
+										y: qualityButton.height + 4
+										margins: 4
+										padding: 10
+										property var st: qualityButton.stats || ({})
+										function num(v) { return v === undefined || v === null ? "—" : v }
+										contentItem: Column {
+											spacing: 3
+											Text {
+												//: "Qualidade da chamada"
+												text: qsTr("abratel_call_quality") + (qualityPopup.st.quality >= 0 ? ": " + Number(qualityPopup.st.quality).toFixed(1) + " / 5" : "")
+												color: mainItem.cText
+												font.pixelSize: 12
+												font.weight: 700
+											}
+											Text {
+												objectName: "callQualityDetails"
+												//: "Codec: %1 / Banda ... / Perda ... / Jitter ... / Ida e volta ..." (5 linhas)
+												text: qsTr("abratel_call_quality_details")
+													  .arg(qualityPopup.st.codec ? qualityPopup.st.codec : "—")
+													  .arg(qualityPopup.num(qualityPopup.st.up)).arg(qualityPopup.num(qualityPopup.st.down))
+													  .arg(qualityPopup.st.lossSent !== undefined ? Number(qualityPopup.st.lossSent).toFixed(1) : "—")
+													  .arg(qualityPopup.st.lossReceived !== undefined ? Number(qualityPopup.st.lossReceived).toFixed(1) : "—")
+													  .arg(qualityPopup.num(qualityPopup.st.jitter))
+													  .arg(qualityPopup.st.rtt > 0 ? qualityPopup.st.rtt : "—")
+												Accessible.name: text
+												color: mainItem.cText
+												font.pixelSize: 11
+												lineHeight: 1.15
+											}
+										}
+										background: Rectangle {
+											radius: 6
+											color: DefaultStyle.grey_0
+											border.width: 1
+											border.color: mainItem.cLine
+										}
+									}
+								}
+								// shown only while this call is really being recorded: red recording icon, blinking
+								Row {
 									objectName: "callRecordingIndicator"
 									visible: card.recording && !card.ended
-									//: "gravando"
-									text: "  ·  ● " + qsTr("abratel_call_recording")
-									color: mainItem.cRed
-									font.pixelSize: 13
-									font.weight: 700
+									anchors.verticalCenter: parent.verticalCenter
+									spacing: 3
+									EffectImage {
+										anchors.verticalCenter: parent.verticalCenter
+										width: 12
+										height: 12
+										imageSource: AppIcons.recordFill
+										colorizationColor: mainItem.cRed
+										fillMode: Image.PreserveAspectFit
+										SequentialAnimation on opacity {
+											running: card.recording && !card.ended
+											loops: Animation.Infinite
+											NumberAnimation { to: 0.25; duration: 600 }
+											NumberAnimation { to: 1; duration: 600 }
+										}
+									}
+									Text {
+										anchors.verticalCenter: parent.verticalCenter
+										//: "gravando"
+										text: qsTr("abratel_call_recording")
+										Accessible.name: text
+										color: mainItem.cRed
+										font.pixelSize: 12
+										font.weight: 700
+									}
+								}
+							}
+							// live level of the microphone (your voice) and of the speaker (the other side)
+							RowLayout {
+								objectName: "callLevelMeters"
+								visible: card.running
+								Layout.fillWidth: true
+								spacing: 6
+								LevelMeter {
+									Layout.fillWidth: true
+									iconSource: AppIcons.microphone
+									level: card.call && card.call.core && !card.call.core.microphoneMuted ? card.call.core.microVolume : 0
+									//: "Nível do microfone"
+									name: qsTr("abratel_level_microphone")
+								}
+								LevelMeter {
+									Layout.fillWidth: true
+									iconSource: AppIcons.speaker
+									level: card.call && card.call.core ? card.call.core.speakerVolume : 0
+									//: "Nível do alto-falante"
+									name: qsTr("abratel_level_speaker")
 								}
 							}
 							// DTMF keypad, right below the timer, with the line of what was sent (keyboard of the
@@ -2353,14 +3576,17 @@ Item {
 								objectName: "callSentDigits"
 								visible: card.running
 								Layout.fillWidth: true
+								// never asks for the width of the whole text (a long line of digits used to vanish): the
+								// text is cut here to the last digits that fit
+								Layout.preferredWidth: 10
 								horizontalAlignment: Text.AlignHCenter
 								//: "Enviado: %1" / "Digite ou clique para enviar tons"
-								text: mainItem.sentDigits.length > 0 ? qsTr("abratel_call_sent_digits").arg(mainItem.sentDigits) : qsTr("abratel_call_sent_hint")
+								text: mainItem.sentDigits.length > 0 ? mainItem.fitSent(mainItem.sentDigits, width) : qsTr("abratel_call_sent_hint")
 								color: mainItem.sentDigits.length > 0 ? mainItem.cText : DefaultStyle.main2_400
 								font.pixelSize: 11
 								font.weight: mainItem.sentDigits.length > 0 ? 700 : 400
 								maximumLineCount: 1
-								elide: Text.ElideLeft
+								clip: true
 								Accessible.name: text
 							}
 							GridLayout {
@@ -2695,9 +3921,61 @@ Item {
 					colorizationColor: mainItem.cMuted
 					fillMode: Image.PreserveAspectFit
 				}
+				// "Reconectar": unregister and register again (turns while it works)
+				Item {
+					id: reconnectButton
+					Layout.preferredWidth: 20
+					Layout.preferredHeight: 20
+					visible: mainItem.account !== null
+					activeFocusOnTab: true
+					Accessible.role: Accessible.Button
+					//: "Reconectar"
+					Accessible.name: qsTr("abratel_reconnect")
+					Accessible.onPressAction: mainItem.reconnect()
+					Keys.onReturnPressed: mainItem.reconnect()
+					Rectangle {
+						anchors.fill: parent
+						radius: 4
+						color: reconnectArea.containsMouse ? DefaultStyle.grey_0 : "transparent"
+						border.width: reconnectButton.activeFocus ? 1 : 0
+						border.color: mainItem.cText
+					}
+					EffectImage {
+						id: reconnectIcon
+						anchors.centerIn: parent
+						width: 13
+						height: 13
+						imageSource: AppIcons.reloadArrow
+						colorizationColor: mainItem.reconnecting ? mainItem.cBrand : mainItem.cMuted
+						fillMode: Image.PreserveAspectFit
+						RotationAnimation on rotation {
+							running: mainItem.reconnecting
+							loops: Animation.Infinite
+							from: 0
+							to: 360
+							duration: 900
+							onStopped: reconnectIcon.rotation = 0
+						}
+					}
+					MouseArea {
+						id: reconnectArea
+						anchors.fill: parent
+						hoverEnabled: true
+						cursorShape: Qt.PointingHandCursor
+						onClicked: mainItem.reconnect()
+					}
+					Control.ToolTip {
+						visible: reconnectArea.containsMouse
+						delay: 500
+						popupType: Control.Popup.Item
+						//: "Reconectar o ramal (registrar de novo)"
+						text: qsTr("abratel_reconnect_tooltip")
+					}
+				}
 			}
 			MouseArea {
 				anchors.fill: parent
+				anchors.rightMargin: 34
 				enabled: accountProxy.count > 1
 				cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
 				Accessible.role: Accessible.Button

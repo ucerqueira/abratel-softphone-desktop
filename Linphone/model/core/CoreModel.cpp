@@ -551,7 +551,15 @@ void CoreModel::onCallStateChanged(const std::shared_ptr<linphone::Core> &core,
 		});
 	}
 #endif
-	if (state == linphone::Call::State::IncomingReceived) {
+	// Abratel: "Aceitar chamada em espera" off -> a call arriving during another one is declined as busy (486)
+	bool abratelDeclined = false;
+	if (state == linphone::Call::State::IncomingReceived && core->getCallsNb() > 1 &&
+	    !SettingsModel::getInstance()->getAcceptCallWaiting()) {
+		lInfo() << log().arg("Abratel: call waiting is off, incoming call declined as busy");
+		call->decline(linphone::Reason::Busy);
+		abratelDeclined = true;
+	}
+	if (state == linphone::Call::State::IncomingReceived && !abratelDeclined) {
 		bool autoAnswered = false;
 		if (SettingsModel::getInstance()->getAutoAnswerEnabled()) {
 			auto toAccount = ToolModel::findAccount(call->getToAddress());

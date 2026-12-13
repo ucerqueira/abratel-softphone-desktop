@@ -211,6 +211,11 @@ public:
 	static QString getOsProduct();
 
 	Q_INVOKABLE static QString getCaptureDirpaths();
+	// Abratel: recordings list, text files (export / import of contacts) and the data of the support form
+	Q_INVOKABLE static QVariantList abratelRecordings();
+	Q_INVOKABLE static QString abratelReadTextFile(const QUrl &url);
+	Q_INVOKABLE static bool abratelWriteTextFile(const QUrl &url, const QString &text);
+	Q_INVOKABLE static QVariantMap abratelSupportData(bool withFiles);
 	Q_INVOKABLE static void openNativeDialog(QString currentFolder = QString());
 
 	static QList<QSharedPointer<DownloadablePayloadTypeCore>> getDownloadableVideoPayloadTypes();

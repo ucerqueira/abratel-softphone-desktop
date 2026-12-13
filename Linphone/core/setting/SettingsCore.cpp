@@ -152,6 +152,8 @@ SettingsCore::SettingsCore(QObject *parent) : QObject(parent) {
 	INIT_CORE_MEMBER(AutoStart, settingsModel)
 	INIT_CORE_MEMBER(ExitOnClose, settingsModel)
 	INIT_CORE_MEMBER(AlwaysOnTop, settingsModel) // Abratel
+	INIT_CORE_MEMBER(KeySound, settingsModel)
+	INIT_CORE_MEMBER(AcceptCallWaiting, settingsModel)
 	INIT_CORE_MEMBER(DtmfSipInfo, settingsModel)
 	INIT_CORE_MEMBER(AbratelContactsUrl, settingsModel)
 	INIT_CORE_MEMBER(SyncLdapContacts, settingsModel)
@@ -244,6 +246,8 @@ SettingsCore::SettingsCore(const SettingsCore &settingsCore) {
 	mAssistantThirdPartySipAccountTransport = settingsCore.mAssistantThirdPartySipAccountTransport;
 	mExitOnClose = settingsCore.mExitOnClose;
 	mAlwaysOnTop = settingsCore.mAlwaysOnTop; // Abratel
+	mKeySound = settingsCore.mKeySound;
+	mAcceptCallWaiting = settingsCore.mAcceptCallWaiting;
 	mDtmfSipInfo = settingsCore.mDtmfSipInfo;
 	mAbratelContactsUrl = settingsCore.mAbratelContactsUrl;
 	mSyncLdapContacts = settingsCore.mSyncLdapContacts;
@@ -374,6 +378,8 @@ void SettingsCore::reloadSettings() {
 	setAutoStart(settingsModel->getAutoStart());
 	setExitOnClose(settingsModel->getExitOnClose());
 	setAlwaysOnTop(settingsModel->getAlwaysOnTop()); // Abratel
+	setKeySound(settingsModel->getKeySound());
+	setAcceptCallWaiting(settingsModel->getAcceptCallWaiting());
 	setDtmfSipInfo(settingsModel->getDtmfSipInfo());
 	setAbratelContactsUrl(settingsModel->getAbratelContactsUrl());
 	setSyncLdapContacts(settingsModel->getSyncLdapContacts());
@@ -695,6 +701,10 @@ void SettingsCore::setSelf(QSharedPointer<SettingsCore> me) {
 	// Abratel: "Manter a janela sempre visível"
 	DEFINE_CORE_GETSET_CONNECT(mSettingsModelConnection, SettingsCore, SettingsModel, settingsModel, bool, alwaysOnTop,
 	                           AlwaysOnTop)
+	DEFINE_CORE_GETSET_CONNECT(mSettingsModelConnection, SettingsCore, SettingsModel, settingsModel, bool, keySound,
+	                           KeySound)
+	DEFINE_CORE_GETSET_CONNECT(mSettingsModelConnection, SettingsCore, SettingsModel, settingsModel, bool, acceptCallWaiting,
+	                           AcceptCallWaiting)
 	DEFINE_CORE_GETSET_CONNECT(mSettingsModelConnection, SettingsCore, SettingsModel, settingsModel, bool, dtmfSipInfo,
 	                           DtmfSipInfo)
 	DEFINE_CORE_GETSET_CONNECT(mSettingsModelConnection, SettingsCore, SettingsModel, settingsModel, QString,
@@ -819,6 +829,8 @@ void SettingsCore::reset(const SettingsCore &settingsCore) {
 	setAssistantThirdPartySipAccountTransport(settingsCore.mAssistantThirdPartySipAccountTransport);
 	setExitOnClose(settingsCore.mExitOnClose);
 	setAlwaysOnTop(settingsCore.mAlwaysOnTop); // Abratel
+	setKeySound(settingsCore.mKeySound);
+	setAcceptCallWaiting(settingsCore.mAcceptCallWaiting);
 	setDtmfSipInfo(settingsCore.mDtmfSipInfo);
 	setAbratelContactsUrl(settingsCore.mAbratelContactsUrl);
 	setSyncLdapContacts(settingsCore.mSyncLdapContacts);
@@ -1418,6 +1430,14 @@ bool SettingsCore::getAlwaysOnTop() const {
 	return mAlwaysOnTop;
 }
 
+bool SettingsCore::getKeySound() const {
+	return mKeySound;
+}
+
+bool SettingsCore::getAcceptCallWaiting() const {
+	return mAcceptCallWaiting;
+}
+
 bool SettingsCore::getDtmfSipInfo() const {
 	return mDtmfSipInfo;
 }
@@ -1531,6 +1551,8 @@ void SettingsCore::writeIntoModel(std::shared_ptr<SettingsModel> model) const {
 	model->setAssistantThirdPartySipAccountTransport(mAssistantThirdPartySipAccountTransport);
 	model->setExitOnClose(mExitOnClose);
 	model->setAlwaysOnTop(mAlwaysOnTop); // Abratel
+	model->setKeySound(mKeySound);
+	model->setAcceptCallWaiting(mAcceptCallWaiting);
 	model->setDtmfSipInfo(mDtmfSipInfo);
 	model->setAbratelContactsUrl(mAbratelContactsUrl);
 	model->setSyncLdapContacts(mSyncLdapContacts);
@@ -1628,6 +1650,8 @@ void SettingsCore::writeFromModel(const std::shared_ptr<SettingsModel> &model) {
 	mAutoStart = model->getAutoStart();
 	mExitOnClose = model->getExitOnClose();
 	mAlwaysOnTop = model->getAlwaysOnTop(); // Abratel
+	mKeySound = model->getKeySound();
+	mAcceptCallWaiting = model->getAcceptCallWaiting();
 	mDtmfSipInfo = model->getDtmfSipInfo();
 	mAbratelContactsUrl = model->getAbratelContactsUrl();
 	mSyncLdapContacts = model->getSyncLdapContacts();

@@ -309,6 +309,21 @@ jobs:
             ShotArea "$prefix-dtmf-mouse-no-rfc2833-recorte" ($cx - 380) ($cy - 70) 560 230
             [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1
           }
+          # existe algum controle do app (qualquer tipo, mesmo fora da area visivel) cujo nome casa com o padrao (-like)?
+          # devolve o nome encontrado (ou $null)
+          function UiaHas($p, $pattern) {
+            if (-not $uiaOk) { return $null }
+            try {
+              $cp = New-Object System.Windows.Automation.PropertyCondition($AE::ProcessIdProperty, $p.Id)
+              foreach ($t in $AE::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children, $cp)) {
+                foreach ($e in $t.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+                  $n = $e.Current.Name
+                  if ($n -and $n -like $pattern) { return $n }
+                }
+              }
+            } catch { Write-Host "UIA: erro procurando '$pattern': $_" }
+            return $null
+          }
           function Click($x, $y) { [W]::SetCursorPos($x, $y) | Out-Null; Start-Sleep -Milliseconds 300; [W]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [W]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero) }
           function Run($tag, $wait) {
             $p = Start-Process $exe -ArgumentList '--verbose' -PassThru -RedirectStandardOutput "shots\$tag.out.log" -RedirectStandardError "shots\$tag.err.log"
@@ -391,14 +406,23 @@ jobs:
           #    E com o Opus desligado ([audio_codec_0] enabled=0), como o 6.2.5.6 / 6.2.5.7 gravavam: tem de religar sozinho.
           if ($rc) {
             $srv = Start-Process python -ArgumentList '.github\abratel-sip-fake.py' -PassThru -NoNewWindow -RedirectStandardOutput 'shots\sip-fake.log' -RedirectStandardError 'shots\sip-fake.err.log'
-            $seed = "[sip]`ndefault_proxy=0`n`n[proxy_0]`nreg_proxy=<sip:127.0.0.1:5066;transport=udp>`nreg_identity=`"Teste CI`" <sip:928@127.0.0.1>`nreg_expires=3600`nreg_sendregister=1`n`n[proxy_1]`nreg_proxy=<sip:127.0.0.1:5066;transport=udp>`nreg_identity=`"Teste CI 2`" <sip:929@127.0.0.1>`nreg_expires=3600`nreg_sendregister=1`n`n[ui]`nabratel_contacts_url=http://127.0.0.1:5067/contatos.json`nautomatically_record_calls=1`n`n[audio_codec_0]`nmime=opus`nrate=48000`nchannels=2`nenabled=0`n"
+            $seed = "[sip]`ndefault_proxy=0`n`n[proxy_0]`nreg_proxy=<sip:127.0.0.1:5066;transport=udp>`nreg_identity=`"Teste CI`" <sip:928@127.0.0.1>`nreg_expires=3600`nreg_sendregister=1`n`n[proxy_1]`nreg_proxy=<sip:127.0.0.1:5066;transport=udp>`nreg_identity=`"Teste CI 2`" <sip:929@127.0.0.1>`nreg_expires=3600`nreg_sendregister=1`n`n[auth_info_0]`nusername=928`npasswd=SegredoCI123`nrealm=127.0.0.1`ndomain=127.0.0.1`n`n[abratel]`nsuporte_chave=chave-de-teste-ci`nsuporte_url=http://127.0.0.1:5067/app/suporte`n`n[ui]`nabratel_contacts_url=http://127.0.0.1:5067/contatos.json`nautomatically_record_calls=1`n`n[audio_codec_0]`nmime=opus`nrate=48000`nchannels=2`nenabled=0`n"
             [IO.File]::WriteAllText($rc.FullName, $seed)
             $p = Run 'run3' 40
             Shot '3-discar' $p
             $r = Rect $p
             if ($r) {
               "janela: $($r.L),$($r.T) - $($r.R),$($r.B)  ($($r.R - $r.L) x $($r.B - $r.T))"
+              Check (($r.R - $r.L) -lt 300) "janela: abre mais estreita que antes (6.2.5.8 = 320 + bordas): $($r.R - $r.L) px de largura"
               $h = $p.MainWindowHandle
+              # RECONECTAR (botao ao lado de 'Conectado'): cancela o registro e registra de novo
+              [W]::SetForegroundWindow($h) | Out-Null; Start-Sleep 1
+              Btn $p 'Reconectar' ($r.R - 18) ($r.B - 8 - 12) | Out-Null; Start-Sleep 1; Shot '3b-reconectando' $p
+              Start-Sleep 6; Shot '3c-reconectado' $p
+              $regs = @(Select-String -Path shots\sip-fake.log -Pattern 'REGISTER de 928, expires=' | ForEach-Object { $_.Line -replace '^.*expires=', '' })
+              $zero = [array]::LastIndexOf($regs, '0')
+              Check ($zero -ge 0 -and $zero -lt $regs.Count - 1 -and $regs[-1] -ne '0') "reconectar: o app cancelou o registro (expires=0) e registrou de novo (validades dos REGISTER do 928: $($regs -join ','))"
+
               function Estado($quando) { "sempre visivel [$quando]: topmost=$((([W]::GetWindowLong($h, -20)) -band 8) -ne 0) visivel=$([W]::IsWindowVisible($h)) minimizada=$([W]::IsIconic($h))" }
               [W]::SetForegroundWindow($h) | Out-Null
               Estado 'ao abrir'
@@ -423,7 +447,14 @@ jobs:
               Tab 'Histórico' 0.84; Start-Sleep 5; Shot '5-historico' $p
               Tab 'Discar' 0.16; Start-Sleep 3
               Click $xGear $yGear; Start-Sleep 3; Shot '6-menu' $p
+              Check (-not (UiaHas $p 'Ajuda') -and (UiaHas $p 'Suporte') -and (UiaHas $p 'Gravações')) "menu: sem Ajuda, com Gravacoes e Suporte"
               [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1
+              # LETRAS no campo de discar: procura os contatos pelo nome
+              [System.Windows.Forms.SendKeys]::SendWait('ana'); Start-Sleep 2; Shot '6b-busca-por-nome-ana' $p
+              Check ([bool](UiaHas $p 'Ana Recep*')) "discar com letras: 'ana' mostra a Ana Recepcao"
+              [System.Windows.Forms.SendKeys]::SendWait('xyz'); Start-Sleep 2; Shot '6c-busca-sem-resultado' $p
+              Check ([bool](UiaHas $p 'Nenhum contato encontrado')) "discar com letras: sem resultado mostra 'Nenhum contato encontrado'"
+              [System.Windows.Forms.SendKeys]::SendWait('{BACKSPACE 12}'); Start-Sleep 1
               # digita SEM clicar no campo (o teclado tem de cair no numero); Enter liga
               [System.Windows.Forms.SendKeys]::SendWait('4004'); Start-Sleep 1; Shot '7-numero-digitado-sem-clicar' $p; Estado 'depois do menu da engrenagem'
               [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep -Milliseconds 1200; Shot '8-chamando' $p
@@ -489,6 +520,57 @@ jobs:
               [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep 9; Shot '16i-rediscar-enter-2o-em-chamada' $p
               Btn $p 'Desligar' 0 0 | Out-Null; Start-Sleep 6
               $rc16 = Rect $p; if ($rc16) { "janela depois das chamadas de teste: $($rc16.R - $rc16.L) x $($rc16.B - $rc16.T)" }
+              # NOME DO CONTATO NA CHAMADA: 01140000900 e o telefone "(11) 4000-0900" da Ana, com 0 na frente
+              [W]::SetForegroundWindow($h) | Out-Null; Start-Sleep 1
+              [System.Windows.Forms.SendKeys]::SendWait('01140000900{ENTER}'); Start-Sleep 6; Shot '16j0-nome-do-contato-pelo-telefone' $p
+              Check ([bool](UiaHas $p 'Ana Recep*')) "nome do contato: ligando para 01140000900 aparece Ana Recepcao (telefone (11) 4000-0900, sem formatacao e sem o 0)"
+              Btn $p 'Desligar' 0 0 | Out-Null; Start-Sleep 6
+              # CHAMADA COM MEDIDORES, QUALIDADE, ABAS DURANTE A CHAMADA, DTMF LONGO, DUAS CHAMADAS, JUNTAR
+              [W]::SetForegroundWindow($h) | Out-Null; Start-Sleep 1
+              [System.Windows.Forms.SendKeys]::SendWait('4004{ENTER}'); Start-Sleep 9; Shot '16j-chamada-medidores-e-qualidade' $p
+              Check ([bool](UiaHas $p 'Nível do microfone*') -and [bool](UiaHas $p 'Nível do alto-falante*')) "chamada: medidores do microfone e do alto-falante"
+              Btn $p 'Qualidade da chamada' 0 0 | Out-Null; Start-Sleep 2; Shot '16k-qualidade-detalhes' $p
+              $qd = UiaHas $p 'Codec:*'
+              Check ($qd -match 'Codec:' -and $qd -match 'kbit/s' -and $qd -match 'Jitter') "qualidade: o clique nas barras mostra codec, banda, perda, jitter e ida e volta ($($qd -replace "`r?`n", ' | '))"
+              [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1
+              # abas durante a chamada: Contatos e Historico abrem; Discar fica verde com o tempo e volta para a chamada
+              Btn $p 'Contatos' 0 0 'TabItem' | Out-Null; Start-Sleep 3; Shot '16k2-contatos-durante-a-chamada' $p
+              $tabT = UiaHas $p 'Discar *:*'
+              Check ([bool]$tabT -and -not (UiaFind $p 'Desligar' 'Button')) "durante a chamada: Contatos abre e a aba Discar mostra o tempo da chamada ($tabT)"
+              Btn $p 'Histórico' 0 0 'TabItem' | Out-Null; Start-Sleep 3; Shot '16k3-historico-durante-a-chamada' $p
+              Btn $p 'Discar' 0 0 'TabItem' | Out-Null; Start-Sleep 3; Shot '16k4-volta-para-a-chamada' $p
+              Check ([bool](UiaFind $p 'Desligar' 'Button')) "durante a chamada: a aba Discar volta para a chamada"
+              # muitas teclas: a linha 'Enviado' tem de mostrar as ULTIMAS (antes sumia)
+              [W]::SetForegroundWindow($h) | Out-Null; Start-Sleep 1
+              foreach ($k in '1234567890123456789012345678'.ToCharArray()) { [System.Windows.Forms.SendKeys]::SendWait([string]$k); Start-Sleep -Milliseconds 300 }
+              Start-Sleep 2; Shot '16l-dtmf-muitos-digitos' $p
+              $env1 = UiaHas $p 'Enviado:*'
+              Check ($env1 -match '345678$') "DTMF: a linha Enviado mostra os ultimos digitos depois de 28 teclas ($env1)"
+              # Nova chamada (4005): a primeira vai para a espera e as duas aparecem na lista
+              Btn $p 'Nova chamada' 0 0 | Out-Null; Start-Sleep 2
+              [System.Windows.Forms.SendKeys]::SendWait('4005{ENTER}'); Start-Sleep 9; Shot '16m-duas-chamadas' $p
+              Check ([bool](UiaFind $p 'Juntar' 'Button') -and [bool](UiaFind $p 'Retomar' 'Button')) "duas chamadas: lista com a primeira em espera (Retomar) e o botao Juntar"
+              # trocar: Retomar na primeira -> a segunda vai para a espera
+              Btn $p 'Retomar' 0 0 | Out-Null; Start-Sleep 7; Shot '16n-trocou-de-chamada' $p
+              Check ([bool](UiaFind $p 'Retomar' 'Button')) "duas chamadas: Retomar troca (a outra fica em espera)"
+              # Juntar: conferencia a tres feita pelo app
+              Btn $p 'Juntar' 0 0 | Out-Null; Start-Sleep 9; Shot '16o-conferencia-a-tres' $p
+              $conf = LogDoApp 'Abratel: local audio conference'
+              Check ($conf -match 'created' -and [bool](UiaFind $p 'Desligar todas' 'Button')) "duas chamadas: Juntar faz a conferencia a tres ($conf)"
+              Btn $p 'Desligar todas' 0 0 | Out-Null; Start-Sleep 7; Shot '16o2-depois-de-desligar-todas' $p
+              # desistir da segunda chamada volta para a primeira (sai da espera sozinha)
+              [W]::SetForegroundWindow($h) | Out-Null; Start-Sleep 1
+              [System.Windows.Forms.SendKeys]::SendWait('4004{ENTER}'); Start-Sleep 9
+              Btn $p 'Nova chamada' 0 0 | Out-Null; Start-Sleep 2
+              [System.Windows.Forms.SendKeys]::SendWait('4006{ENTER}'); Start-Sleep 6; Shot '16p-segunda-chamada' $p
+              Btn $p 'Desligar' 0 0 | Out-Null; Start-Sleep 7; Shot '16q-desligou-a-segunda-volta-a-primeira' $p
+              Check (-not (UiaFind $p 'Retomar' 'Button') -and [bool](UiaFind $p 'Mudo' 'Button') -and -not (UiaHas $p 'Em espera')) "duas chamadas: desligar a segunda volta para a primeira, fora da espera"
+              # CHAMADA EM ESPERA (padrao: aceita): uma chamada que chega durante esta aparece com Atender / Recusar
+              try { Invoke-WebRequest -UseBasicParsing 'http://127.0.0.1:5067/ligar?de=5550' -TimeoutSec 5 | Out-Null } catch { "ligar: $_" }
+              Start-Sleep 4; Shot '16r-chamada-em-espera-chegando' $p
+              Check ([bool](UiaFind $p 'Atender' 'Button')) "chamada em espera ligada (padrao): a segunda chamada aparece com Atender / Recusar"
+              Btn $p 'Recusar' 0 0 | Out-Null; Start-Sleep 3
+              Btn $p 'Desligar' 0 0 | Out-Null; Start-Sleep 6
               # seletores de microfone / alto-falante na ultima linha, abaixo dos atalhos (abertos)
               $yDev = $r.B - 53
               Click ($r.L + [int]($w * 0.27)) $yDev; Start-Sleep 3; Shot '17-microfone-aberto' $p
@@ -527,11 +609,20 @@ jobs:
               Click ($r.L + [int]($w * 0.73)) $yBtn; Start-Sleep 2
               Click ($r.L + [int]($w * 0.5)) ($r.B - 8 - 12); Start-Sleep 2; Shot '21d-troca-de-conta' $p
               [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1
+              # GRAVACOES (menu): a gravacao feita no teste da chamada aparece na lista
+              [W]::SetForegroundWindow($h) | Out-Null; Start-Sleep 1
+              Click $xGear $yGear; Start-Sleep 3
+              Btn $p 'Gravações' 0 0 'MenuItem' | Out-Null; Start-Sleep 3; Shot '21e-gravacoes' $p
+              $grav = UiaHas $p '*.mkv'
+              Check ([bool]$grav) "gravacoes: a lista mostra a gravacao da chamada ($grav)"
+              Btn $p 'Fechar' 0 0 | Out-Null; Start-Sleep 2
               # Configuracoes (janela propria, por cima da principal): foto da tela inteira
               [W]::SetForegroundWindow($h) | Out-Null; Start-Sleep 1
               Click $xGear $yGear; Start-Sleep 3
               Click ($r.L + [int]($w * 0.6)) ($top + 44 + 20); Start-Sleep 8; Shot '22-configuracoes' $null
               DtmfShots $p '22b'
+              Check ([bool](UiaHas $p 'Manter a janela sempre por cima*') -and [bool](UiaHas $p 'Janela')) "configuracoes: secao Janela com 'Manter a janela sempre por cima dos outros programas'"
+              Check ([bool](UiaHas $p 'Som das teclas*') -and [bool](UiaHas $p 'Aceitar chamada em espera*') -and [bool](UiaHas $p 'Gravar todas as chamadas automaticamente*')) "configuracoes: Som das teclas, Aceitar chamada em espera e Gravar todas as chamadas automaticamente"
               # liga/desliga a chave "Manter a janela sempre visivel" pela acessibilidade (UI Automation) e confere a janela
               try {
                 $cond = New-Object System.Windows.Automation.PropertyCondition($AE::ProcessIdProperty, $p.Id)
@@ -555,6 +646,10 @@ jobs:
               } catch { "UIA falhou: $_" }
             }
             Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 3
+            # chamada em espera DESLIGADA nas execucoes 4 / 4b (volta ao padrao depois)
+            $cfg = (Get-Content $rc.FullName) | Where-Object { $_ -notmatch '^abratel_accept_call_waiting=' }
+            $cfg = $cfg | ForEach-Object { if ($_ -eq '[ui]') { $_; 'abratel_accept_call_waiting=0' } else { $_ } }
+            [IO.File]::WriteAllLines($rc.FullName, [string[]]$cfg)
             # 3) abre de novo: o contato e o atalho criados tem de continuar la
             $p = Run 'run4' 35
             Shot '24-reinicio-discar' $p
@@ -585,11 +680,17 @@ jobs:
               [W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null; Start-Sleep 1
               [System.Windows.Forms.SendKeys]::SendWait('4004{ENTER}'); Start-Sleep 9; Shot '25e-janela-grande-em-chamada' $p
               $rcall = Rect $p; "janela grande, em chamada: $($rcall.R - $rcall.L) x $($rcall.B - $rcall.T)"
+              try { Invoke-WebRequest -UseBasicParsing 'http://127.0.0.1:5067/ligar?de=5551' -TimeoutSec 5 | Out-Null } catch { "ligar: $_" }
+              Start-Sleep 5; Shot '25e2-chamada-em-espera-desligada' $p
+              $resp = @(Select-String -Path shots\sip-fake.log -Pattern 'RESPOSTA do app ao INVITE de 5551' | ForEach-Object { $_.Line -replace '^.*: SIP/2.0 ', '' })
+              Check (($resp -join ',') -match '486' -and -not (UiaFind $p 'Atender' 'Button')) "chamada em espera desligada: a chamada que chega durante outra recebe ocupado (486) e nao aparece ($($resp -join ', '))"
               Btn $p 'Desligar' 0 0 | Out-Null; Start-Sleep 6
               $rpos = Rect $p; "janela grande, depois da chamada: $($rpos.R - $rpos.L) x $($rpos.B - $rpos.T)"
               Check (($rpos.B - $rpos.T) -eq ($rz.B - $rz.T)) "janela: depois de uma chamada continua da altura do usuario ($($rpos.B - $rpos.T))"
             } else { Check $false 'janela: nao foi possivel medir a janela depois de redimensionar' }
             Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 3
+            $cfg = (Get-Content $rc.FullName) | Where-Object { $_ -notmatch '^abratel_accept_call_waiting=' }
+            [IO.File]::WriteAllLines($rc.FullName, [string[]]$cfg)
             # 4) o mesmo app com o Windows no tema ESCURO: tela Discar e a lista do DTMF nas Configuracoes
             Set-ItemProperty -Path $tema -Name AppsUseLightTheme -Value 0 -Type DWord
             $p = Run 'run5' 35
@@ -636,6 +737,28 @@ jobs:
             Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 3
             Remove-Item Env:LINPHONE_FORCE_LANGUAGE -ErrorAction SilentlyContinue
             SetLang 'pt-BR'   # o teste do instalador (passo seguinte) roda com o Windows em pt-BR
+            # 6) ativacao antiga, sem [ui] abratel_contacts_url: Contatos mostra o aviso com o botao do portal; e o Suporte
+            $cfgOrig = Get-Content $rc.FullName
+            [IO.File]::WriteAllLines($rc.FullName, [string[]]($cfgOrig | Where-Object { $_ -notmatch '^abratel_contacts_url=' }))
+            $p = Run 'run8' 35
+            $r = Rect $p
+            if ($r) {
+              $w = $r.R - $r.L
+              [W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null; Start-Sleep 1
+              Btn $p 'Contatos' ($r.L + [int]($w * 0.5)) ($r.T + 31 + 60 + 15) 'TabItem' | Out-Null; Start-Sleep 4; Shot '30-contatos-lista-nao-configurada' $p
+              Check ([bool](UiaHas $p 'Lista de contatos da empresa n*o configurada') -and [bool](UiaFind $p 'Abrir o portal' 'Button')) "contatos: sem abratel_contacts_url aparece 'Lista de contatos da empresa nao configurada' com o botao do portal"
+              Btn $p 'Discar' ($r.L + [int]($w * 0.16)) ($r.T + 31 + 60 + 15) 'TabItem' | Out-Null; Start-Sleep 2
+              Click ($r.R - 29) ($r.T + 31 + 26); Start-Sleep 3
+              Btn $p 'Suporte' 0 0 'MenuItem' | Out-Null; Start-Sleep 3; Shot '31-suporte-formulario' $p
+              [System.Windows.Forms.SendKeys]::SendWait('Teste do formulario de suporte pelo CI'); Start-Sleep 1
+              Btn $p 'Enviar' 0 0 | Out-Null; Start-Sleep 8; Shot '32-suporte-enviado' $p
+              $sup = @(Select-String -Path shots\sip-fake.log -Pattern 'SUPORTE recebido' | ForEach-Object { $_.Line }) | Select-Object -Last 1
+              Check ($sup -match "chave=sim" -and $sup -match "plataforma=windows" -and $sup -match 'linphonerc.txt' -and $sup -match 'log.gz \d+ bytes \(descompacta' -and $sup -match 'senha_no_config=nao' -and $sup -match 'Teste do formulario') "suporte: chamado enviado com chave, mensagem, linphonerc sem senha e log.gz :: $sup"
+              $num = UiaHas $p 'Chamado n*CI-4242*'
+              Check ([bool]$num) "suporte: o app mostra o numero do chamado ($num)"
+            }
+            Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 3
+            [IO.File]::WriteAllLines($rc.FullName, [string[]]$cfgOrig)
             "idioma: como cada idioma foi aplicado: $(($script:idiomaComo.GetEnumerator() | ForEach-Object { "$($_.Key) = $($_.Value)" }) -join '; ')"
             Stop-Process -Id $srv.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 1
             # o que os logs dizem
@@ -723,7 +846,7 @@ jobs:
           $linhas | ForEach-Object { $_ }
           $falhas = @($linhas | Where-Object { $_ -match '^FALHOU' })
           "{0} conferencia(s), {1} falha(s)" -f $linhas.Count, $falhas.Count
-          foreach ($precisa in 'DTMF G.711', 'DTMF Opus \+ telephone-event/48000', 'DTMF Opus \+ SO telephone-event/8000 \(PT da oferta\)', 'PT 101', 'SDP: a oferta tem Opus', 'migracao: Opus religado', 'idioma: Windows pt-BR', 'idioma: Windows en-US, com conta', 'janela: reabre do tamanho', 'rediscar:', 'instalador: depois do instalador silencioso', 'instalador: instalador com telas') {
+          foreach ($precisa in 'DTMF G.711', 'DTMF Opus \+ telephone-event/48000', 'DTMF Opus \+ SO telephone-event/8000 \(PT da oferta\)', 'PT 101', 'SDP: a oferta tem Opus', 'migracao: Opus religado', 'idioma: Windows pt-BR', 'idioma: Windows en-US, com conta', 'janela: reabre do tamanho', 'rediscar:', 'DTMF: a linha Enviado', 'duas chamadas: lista', 'suporte: chamado enviado', 'contatos: sem abratel_contacts_url', 'instalador: depois do instalador silencioso', 'instalador: instalador com telas') {
             if (-not ($linhas | Where-Object { $_ -match $precisa })) { $falhas += "nao rodou: $precisa"; "FALTOU a conferencia: $precisa" }
           }
           if ($falhas.Count -gt 0) { throw "conferencias com falha: $($falhas.Count)" }

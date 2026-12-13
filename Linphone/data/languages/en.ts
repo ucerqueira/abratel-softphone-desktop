@@ -1550,16 +1550,44 @@
 <context>
     <name>CallSettingsLayout</name>
     <message>
+        <source>abratel_settings_call_waiting_subtitle</source>
+        <translation>Off: whoever calls while you are on a call gets a busy signal</translation>
+    </message>
+    <message>
+        <source>abratel_settings_call_waiting_title</source>
+        <translation>Accept call waiting</translation>
+    </message>
+    <message>
+        <source>abratel_settings_calls_section</source>
+        <translation>Calls</translation>
+    </message>
+    <message>
+        <source>abratel_settings_key_sound_subtitle</source>
+        <translation>Plays the tone of each key while dialing</translation>
+    </message>
+    <message>
+        <source>abratel_settings_key_sound_title</source>
+        <translation>Key sounds</translation>
+    </message>
+    <message>
+        <source>abratel_settings_window_section</source>
+        <translation>Window</translation>
+    </message>
+    <message>
+        <source>abratel_settings_window_section_subtitle</source>
+        <translation>How the Abratel Phone window behaves</translation>
+    </message>
+    <message>
         <source>abratel_settings_always_on_top_title</source>
-        <translation>Keep the window always visible</translation>
+        <translation>Keep the window always on top of other programs</translation>
     </message>
     <message>
         <source>abratel_settings_always_on_top_subtitle</source>
-        <translation>The window stays above the other programs (it only goes away when minimized)</translation>
+        <translation>On: Abratel Phone stays in front of any other program (browser, Word...), even when you click on them. Off: the window goes behind like the others.</translation>
     </message>
     <message>
         <source>abratel_settings_record_all_title</source>
-        <translation>Record every call</translation>
+        <translation>Record all calls automatically</translation>
     </message>
     <message>
         <source>abratel_settings_record_all_subtitle</source>
@@ -9272,6 +9300,194 @@ Error in the chat</extracomment>
 </context>
 <context>
     <name>AbratelMainLayout</name>
+    <message>
+        <source>abratel_call_hangup_this</source>
+        <translation>End this call</translation>
+    </message>
+    <message>
+        <source>abratel_call_in_conference</source>
+        <translation>In the conference</translation>
+    </message>
+    <message>
+        <source>abratel_call_quality</source>
+        <translation>Call quality</translation>
+    </message>
+    <message>
+        <source>abratel_call_quality_details</source>
+        <translation>Codec: %1
+Bandwidth: ↑ %2 kbit/s  ↓ %3 kbit/s
+Loss: sent %4% · received %5%
+Jitter: %6 ms
+Round trip: %7 ms</translation>
+    </message>
+    <message>
+        <source>abratel_call_resume</source>
+        <translation>Resume</translation>
+    </message>
+    <message>
+        <source>abratel_calls_count</source>
+        <translation>%1 calls</translation>
+    </message>
+    <message>
+        <source>abratel_calls_hangup_all</source>
+        <translation>Hang up all</translation>
+    </message>
+    <message>
+        <source>abratel_calls_merge</source>
+        <translation>Merge</translation>
+    </message>
+    <message>
+        <source>abratel_contacts_export</source>
+        <translation>Export my contacts</translation>
+    </message>
+    <message>
+        <source>abratel_contacts_export_failed</source>
+        <translation>Could not save the file</translation>
+    </message>
+    <message>
+        <source>abratel_contacts_export_import</source>
+        <translation>Export / import</translation>
+    </message>
+    <message>
+        <source>abratel_contacts_exported</source>
+        <translation>%1 contact(s) exported</translation>
+    </message>
+    <message>
+        <source>abratel_contacts_import</source>
+        <translation>Import contacts</translation>
+    </message>
+    <message>
+        <source>abratel_contacts_imported</source>
+        <translation>%1 contact(s) imported</translation>
+    </message>
+    <message>
+        <source>abratel_contacts_not_configured</source>
+        <translation>Company contact list not configured</translation>
+    </message>
+    <message>
+        <source>abratel_contacts_not_configured_hint</source>
+        <translation>Renew the activation of this extension in the portal (sign in with user, password and the verification code).</translation>
+    </message>
+    <message>
+        <source>abratel_dial_no_contact_found</source>
+        <translation>No contact found</translation>
+    </message>
+    <message>
+        <source>abratel_level_microphone</source>
+        <translation>Microphone level (your voice)</translation>
+    </message>
+    <message>
+        <source>abratel_level_speaker</source>
+        <translation>Speaker level (the other side)</translation>
+    </message>
+    <message>
+        <source>abratel_menu_recordings</source>
+        <translation>Recordings</translation>
+    </message>
+    <message>
+        <source>abratel_menu_support</source>
+        <translation>Support</translation>
+    </message>
+    <message>
+        <source>abratel_open_portal</source>
+        <translation>Open the portal</translation>
+    </message>
+    <message>
+        <source>abratel_reconnect</source>
+        <translation>Reconnect</translation>
+    </message>
+    <message>
+        <source>abratel_reconnect_failed</source>
+        <translation>Not connected: check the internet</translation>
+    </message>
+    <message>
+        <source>abratel_reconnect_tooltip</source>
+        <translation>Reconnect the extension (register again)</translation>
+    </message>
+    <message>
+        <source>abratel_reconnected</source>
+        <translation>Extension reconnected</translation>
+    </message>
+    <message>
+        <source>abratel_reconnecting</source>
+        <translation>Reconnecting the extension...</translation>
+    </message>
+    <message>
+        <source>abratel_recording_play</source>
+        <translation>Play</translation>
+    </message>
+    <message>
+        <source>abratel_recordings_empty</source>
+        <translation>No recordings</translation>
+    </message>
+    <message>
+        <source>abratel_recordings_open_folder</source>
+        <translation>Open the folder</translation>
+    </message>
+    <message>
+        <source>abratel_support_bad_key</source>
+        <translation>The support key was not accepted. Renew the activation in the portal.</translation>
+    </message>
+    <message>
+        <source>abratel_support_failed</source>
+        <translation>Could not send (%1). Try again.</translation>
+    </message>
+    <message>
+        <source>abratel_support_message</source>
+        <translation>Describe the problem</translation>
+    </message>
+    <message>
+        <source>abratel_support_missing_message</source>
+        <translation>Write the message</translation>
+    </message>
+    <message>
+        <source>abratel_support_name</source>
+        <translation>Your name (optional)</translation>
+    </message>
+    <message>
+        <source>abratel_support_no_key</source>
+        <translation>This activation has no support key. Renew the activation in the portal and try again.</translation>
+    </message>
+    <message>
+        <source>abratel_support_no_network</source>
+        <translation>no connection to the server</translation>
+    </message>
+    <message>
+        <source>abratel_support_phone</source>
+        <translation>Contact phone (optional)</translation>
+    </message>
+    <message>
+        <source>abratel_support_renew</source>
+        <translation>Renew the activation in the portal</translation>
+    </message>
+    <message>
+        <source>abratel_support_send</source>
+        <translation>Send</translation>
+    </message>
+    <message>
+        <source>abratel_support_send_logs</source>
+        <translation>Send settings and logs to Abratel — recommended</translation>
+    </message>
+    <message>
+        <source>abratel_support_sending</source>
+        <translation>Sending...</translation>
+    </message>
+    <message>
+        <source>abratel_support_sent</source>
+        <translation>Ticket #%1 opened. Abratel will answer soon.</translation>
+    </message>
+    <message>
+        <source>abratel_support_sent_no_number</source>
+        <translation>Message sent. Abratel will answer soon.</translation>
+    </message>
+    <message>
+        <source>abratel_support_subject</source>
+        <translation>Subject</translation>
+    </message>
+    <message>
+        <source>abratel_support_subject_default</source>
+        <translation>Abratel Phone support - Extension %1</translation>
+    </message>
     <message>
         <source>abratel_call_sent_digits</source>
         <translation>Sent: %1</translation>

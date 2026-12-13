@@ -51,6 +51,11 @@
 #include <QDesktopServices>
 #include <QFileInfo>
 #include <QHostAddress>
+#include <QNetworkInterface>
+#include <QSysInfo>
+#include <QDir>
+#include <QDirIterator>
+#include <QFile>
 #include <QImageReader>
 #include <QMimeDatabase>
 #include <QPainter>
@@ -685,6 +690,154 @@ QString Utils::getOsProduct() {
 
 QString Utils::getCaptureDirpaths() {
 	return Paths::getCapturesDirPath();
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Abratel
+// ---------------------------------------------------------------------------------------------------------------------
+
+// Recordings of the calls (folder of the captures), newest first
+QVariantList Utils::abratelRecordings() {
+	QVariantList out;
+	QDir dir(Paths::getCapturesDirPath());
+	const auto files = dir.entryInfoList({"*.mkv", "*.wav", "*.smff", "*.mka", "*.ogg"}, QDir::Files, QDir::Time);
+	for (const auto &f : files) {
+		QVariantMap m;
+		m["name"] = f.fileName();
+		m["path"] = QDir::toNativeSeparators(f.absoluteFilePath());
+		m["url"] = QUrl::fromLocalFile(f.absoluteFilePath());
+		m["size"] = f.size();
+		m["date"] = f.lastModified();
+		out << m;
+	}
+	return out;
+}
+
+QString Utils::abratelReadTextFile(const QUrl &url) {
+	QFile file(url.isLocalFile() ? url.toLocalFile() : url.toString());
+	if (!file.open(QIODevice::ReadOnly)) return QString();
+	return QString::fromUtf8(file.read(4 * 1024 * 1024));
+}
+
+bool Utils::abratelWriteTextFile(const QUrl &url, const QString &text) {
+	QFile file(url.isLocalFile() ? url.toLocalFile() : url.toString());
+	if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) return false;
+	return file.write(text.toUtf8()) >= 0;
+}
+
+static quint32 abratelCrc32(const QByteArray &data) {
+	static quint32 table[256];
+	static bool ready = false;
+	if (!ready) {
+		for (quint32 i = 0; i < 256; ++i) {
+			quint32 c = i;
+			for (int k = 0; k < 8; ++k)
+				c = (c & 1) ? 0xEDB88320u ^ (c >> 1) : c >> 1;
+			table[i] = c;
+		}
+		ready = true;
+	}
+	quint32 crc = 0xFFFFFFFFu;
+	for (unsigned char b : data)
+		crc = table[(crc ^ b) & 0xFF] ^ (crc >> 8);
+	return crc ^ 0xFFFFFFFFu;
+}
+
+// gzip file of the data (qCompress gives zlib: 4 bytes of size + 2 of header + deflate + 4 of adler32)
+static QByteArray abratelGzip(const QByteArray &data) {
+	QByteArray z = qCompress(data, 9);
+	if (z.size() < 10) return QByteArray();
+	QByteArray deflate = z.mid(6, z.size() - 10);
+	QByteArray out;
+	const char header[10] = {'\x1f', '\x8b', 8, 0, 0, 0, 0, 0, 0, '\x0b'};
+	out.append(header, 10);
+	out.append(deflate);
+	quint32 crc = abratelCrc32(data);
+	quint32 size = quint32(data.size());
+	for (int i = 0; i < 4; ++i)
+		out.append(char((crc >> (8 * i)) & 0xFF));
+	for (int i = 0; i < 4; ++i)
+		out.append(char((size >> (8 * i)) & 0xFF));
+	return out;
+}
+
+// The configuration without secrets: passwords, ha1, tokens, keys; URLs only up to the host
+static QString abratelCleanConfig(const QString &text) {
+	static QRegularExpression secretKey("(pass|ha1|token|secret|senha|chave|key|pwd|bearer|auth)",
+	                                    QRegularExpression::CaseInsensitiveOption);
+	static QRegularExpression url("^([a-zA-Z][a-zA-Z0-9+.-]*://[^/?#\\s]+)[^\\s]*$");
+	QStringList out;
+	for (const QString &line : text.split('\n')) {
+		QString l = line;
+		l.remove('\r');
+		int eq = l.indexOf('=');
+		if (eq > 0 && !l.startsWith('[')) {
+			QString key = l.left(eq).trimmed();
+			QString value = l.mid(eq + 1).trimmed();
+			if (key.contains(secretKey)) {
+				l = key + "=(oculto)";
+			} else {
+				auto m = url.match(value);
+				if (m.hasMatch() && m.captured(1).size() < value.size()) l = key + "=" + m.captured(1) + "/(oculto)";
+			}
+		}
+		out << l;
+	}
+	return out.join('\n');
+}
+
+QVariantMap Utils::abratelSupportData(bool withFiles) {
+	QVariantMap out;
+	QFile rc(Paths::getConfigFilePath());
+	QString config;
+	if (rc.open(QIODevice::ReadOnly)) config = QString::fromUtf8(rc.readAll());
+	// [abratel] suporte_chave (key of the support API) and suporte_url (only to point the test at another server)
+	QString section;
+	for (const QString &line : config.split('\n')) {
+		QString l = line.trimmed();
+		if (l.startsWith('[') && l.endsWith(']')) section = l.mid(1, l.size() - 2);
+		else if (section == "abratel" && l.contains('=')) {
+			QString key = l.section('=', 0, 0).trimmed();
+			QString value = l.section('=', 1).trimmed();
+			if (key == "suporte_chave") out["chave"] = value;
+			else if (key == "suporte_url") out["url"] = value;
+		}
+	}
+	out["windows"] = QSysInfo::prettyProductName() + " (" + QSysInfo::kernelVersion() + ")";
+	QStringList networks;
+	for (const auto &iface : QNetworkInterface::allInterfaces()) {
+		if (!(iface.flags() & QNetworkInterface::IsUp) || (iface.flags() & QNetworkInterface::IsLoopBack)) continue;
+		QStringList ips;
+		for (const auto &entry : iface.addressEntries())
+			if (entry.ip().protocol() == QAbstractSocket::IPv4Protocol) ips << entry.ip().toString();
+		if (!ips.isEmpty()) networks << iface.humanReadableName() + " " + ips.join(",");
+	}
+	out["rede"] = networks.join("; ");
+	if (!withFiles) return out;
+	out["config"] = QString::fromLatin1(abratelCleanConfig(config).toUtf8().toBase64());
+	// logs of the app, newest last, as much of the end as fits in 1.4 MB compressed
+	QByteArray logs;
+	QDir logDir(Paths::getLogsDirPath());
+	auto files = logDir.entryInfoList({"*.log", "*.txt"}, QDir::Files, QDir::Time | QDir::Reversed);
+	for (const auto &f : files) {
+		QFile lf(f.absoluteFilePath());
+		if (!lf.open(QIODevice::ReadOnly)) continue;
+		if (lf.size() > 6 * 1024 * 1024) lf.seek(lf.size() - 6 * 1024 * 1024);
+		logs.append("\n===== " + f.fileName().toUtf8() + " =====\n");
+		logs.append(lf.readAll());
+	}
+	if (logs.size() > 8 * 1024 * 1024) logs = logs.right(8 * 1024 * 1024);
+	QByteArray gz;
+	qsizetype take = logs.size();
+	while (take > 0) {
+		gz = abratelGzip(logs.right(take));
+		if (gz.size() <= 1400 * 1024) break;
+		take /= 2;
+	}
+	out["logName"] = "log.gz";
+	out["log"] = QString::fromLatin1(gz.toBase64());
+	out["logBytes"] = qlonglong(take);
+	return out;
 }
 
 void Utils::openNativeDialog(QString currentFolder) {

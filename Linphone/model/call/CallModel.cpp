@@ -40,8 +40,34 @@ CallModel::CallModel(const std::shared_ptr<linphone::Call> &call, QObject *paren
 
 	mMicroVolumeTimer.setInterval(50);
 	mMicroVolumeTimer.setSingleShot(false);
+	// Abratel: levels for the meters of the call card, on a wider scale than Utils::computeVu (-20..0 dB showed
+	// nothing for normal speech): -50 dB = empty, -6 dB = full
+	auto abratelVu = [](float db) { return db <= -50.f ? 0.f : db >= -6.f ? 1.f : (db + 50.f) / 44.f; };
 	connect(&mMicroVolumeTimer, &QTimer::timeout, this,
-	        [this]() { this->microphoneVolumeChanged(Utils::computeVu(mMonitor->getRecordVolume())); });
+	        [this, abratelVu]() { this->microphoneVolumeChanged(abratelVu(mMonitor->getRecordVolume())); });
+	connect(&mMicroVolumeTimer, &QTimer::timeout, this,
+	        [this, abratelVu]() { this->speakerVolumeChanged(abratelVu(mMonitor->getPlayVolume())); });
+	// Abratel: quality of the audio once a second (the bars and the details of the call card)
+	connect(&mDurationTimer, &QTimer::timeout, this, [this]() {
+		QVariantMap stats;
+		stats["quality"] = mMonitor->getCurrentQuality();
+		auto params = mMonitor->getCurrentParams();
+		auto payloadType = params ? params->getUsedAudioPayloadType() : nullptr;
+		stats["codec"] = payloadType ? QStringLiteral("%1 / %2 kHz")
+		                                   .arg(Utils::coreStringToAppString(payloadType->getMimeType()))
+		                                   .arg(payloadType->getClockRate() / 1000)
+		                             : QString();
+		auto audio = mMonitor->getAudioStats();
+		if (audio) {
+			stats["up"] = qRound(audio->getUploadBandwidth());
+			stats["down"] = qRound(audio->getDownloadBandwidth());
+			stats["lossSent"] = audio->getSenderLossRate();
+			stats["lossReceived"] = audio->getReceiverLossRate();
+			stats["jitter"] = qRound(audio->getJitterBufferSizeMs());
+			stats["rtt"] = qRound(audio->getRoundTripDelay() * 1000);
+		}
+		emit abratelStatsChanged(stats);
+	});
 	mMicroVolumeTimer.start();
 
 	auto state = call->getState();

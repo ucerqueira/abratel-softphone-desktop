@@ -264,6 +264,12 @@ void CallCore::setSelf(QSharedPointer<CallCore> me) {
 	mCallModelConnection->makeConnectToModel(&CallModel::microphoneVolumeChanged, [this](float volume) {
 		mCallModelConnection->invokeToCore([this, volume]() { setMicrophoneVolume(volume); });
 	});
+	mCallModelConnection->makeConnectToModel(&CallModel::speakerVolumeChanged, [this](float volume) {
+		mCallModelConnection->invokeToCore([this, volume]() { setSpeakerVolume(volume); });
+	});
+	mCallModelConnection->makeConnectToModel(&CallModel::abratelStatsChanged, [this](QVariantMap stats) {
+		mCallModelConnection->invokeToCore([this, stats]() { setAbratelStats(stats); });
+	});
 	mCallModelConnection->makeConnectToModel(
 	    &CallModel::errorMessageChanged, [this](const QString &errorMessage) { setLastErrorMessage(errorMessage); });
 	mCallModelConnection->makeConnectToModel(
@@ -867,6 +873,26 @@ void CallCore::setRecordable(bool recordable) {
 
 float CallCore::getMicrophoneVolume() const {
 	return mMicrophoneVolume;
+}
+
+// Abratel
+float CallCore::getSpeakerVolume() const {
+	return mSpeakerVolume;
+}
+void CallCore::setSpeakerVolume(float vol) {
+	if (mSpeakerVolume != vol) {
+		mSpeakerVolume = vol;
+		emit speakerVolumeChanged();
+	}
+}
+QVariantMap CallCore::getAbratelStats() const {
+	return mAbratelStats;
+}
+void CallCore::setAbratelStats(const QVariantMap &stats) {
+	if (mAbratelStats != stats) {
+		mAbratelStats = stats;
+		emit abratelStatsChanged();
+	}
 }
 void CallCore::setMicrophoneVolume(float vol) {
 	if (mMicrophoneVolume != vol) {
