@@ -1713,6 +1713,7 @@ Item {
 								visible: dialSearchList.count === 0
 								//: "Nenhum contato encontrado"
 								text: qsTr("abratel_dial_no_contact_found")
+								Accessible.name: text
 								color: mainItem.cMuted
 								font.pixelSize: 12
 							}
@@ -1987,6 +1988,7 @@ Item {
 									Layout.fillWidth: true
 									//: "Lista de contatos da empresa não configurada"
 									text: qsTr("abratel_contacts_not_configured")
+									Accessible.name: text
 									color: mainItem.cText
 									font.pixelSize: 12
 									font.weight: 700
@@ -3365,6 +3367,7 @@ Item {
 								Text {
 									Layout.fillWidth: true
 									text: mainItem.ext(card.name.length > 0 ? card.name : card.number)
+									Accessible.name: text
 									color: mainItem.cText
 									font.pixelSize: 13
 									font.weight: 700
@@ -3373,6 +3376,7 @@ Item {
 								Text {
 									Layout.fillWidth: true
 									//: "Na conferência"
+									Accessible.name: text
 									text: card.inConf ? qsTr("abratel_call_in_conference") + "  ·  " + UtilsCpp.formatElapsedTime(card.call.core.duration) : mainItem.callStateText(card.call)
 									color: card.held ? mainItem.cBrand : mainItem.cMuted
 									font.pixelSize: 11
@@ -3413,6 +3417,7 @@ Item {
 								Layout.fillWidth: true
 								horizontalAlignment: Text.AlignHCenter
 								text: mainItem.ext(card.name.length > 0 ? card.name : card.number)
+								Accessible.name: text
 								color: mainItem.cText
 								font.pixelSize: 16
 								font.weight: 700
@@ -3433,6 +3438,7 @@ Item {
 								Text {
 									anchors.verticalCenter: parent.verticalCenter
 									text: mainItem.callStateText(card.call)
+									Accessible.name: text
 									color: card.incoming ? mainItem.cBrand : mainItem.cMuted
 									font.pixelSize: 13
 									font.weight: 500
@@ -3581,7 +3587,7 @@ Item {
 								Layout.preferredWidth: 10
 								horizontalAlignment: Text.AlignHCenter
 								//: "Enviado: %1" / "Digite ou clique para enviar tons"
-								text: mainItem.sentDigits.length > 0 ? mainItem.fitSent(mainItem.sentDigits, width) : qsTr("abratel_call_sent_hint")
+								text: mainItem.sentDigits.length > 0 ? mainItem.fitSent(mainItem.sentDigits, cardLayout.width) : qsTr("abratel_call_sent_hint")
 								color: mainItem.sentDigits.length > 0 ? mainItem.cText : DefaultStyle.main2_400
 								font.pixelSize: 11
 								font.weight: mainItem.sentDigits.length > 0 ? 700 : 400

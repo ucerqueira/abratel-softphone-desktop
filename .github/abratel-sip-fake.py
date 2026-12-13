@@ -136,9 +136,13 @@ estado = {}    # porta RTP -> estado da chamada em curso nessa porta
 chamadas = {}  # Call-ID -> porta RTP
 
 
+RTP_SOCKS = {}
+
+
 def rtp_listener(port):
     rtp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     rtp.bind((HOST, port))
+    RTP_SOCKS[port] = rtp
     while True:
         data, _ = rtp.recvfrom(4096)
         st = estado.get(port)
@@ -226,6 +230,41 @@ def resposta_do_app(text):
         chamando_app.pop(call_id, None)
 
 
+def _ulaw(sample):
+    # amostra linear de 16 bits -> mu-law (G.711)
+    BIAS, CLIP = 0x84, 32635
+    sign = 0x80 if sample < 0 else 0
+    sample = min(abs(sample), CLIP) + BIAS
+    exp = 7
+    mask = 0x4000
+    while exp > 0 and not (sample & mask):
+        exp -= 1
+        mask >>= 1
+    mant = (sample >> (exp + 3)) & 0x0F
+    return ~(sign | (exp << 4) | mant) & 0xFF
+
+
+import math
+TOM = bytes(_ulaw(int(6000 * math.sin(2 * math.pi * 400 * n / 8000))) for n in range(160))  # 400 Hz, 20 ms
+
+
+def rtp_sender(port, st):
+    # audio de volta para o app (PCMU, um tom de 400 Hz): sem RTP o app derruba a chamada em 30 s ("media lost")
+    seq, ts, ssrc = random.randint(0, 65535), random.randint(0, 1 << 30), random.randint(1, 1 << 30)
+    while estado.get(port) is st:
+        dest = st.get("dest")
+        sk = RTP_SOCKS.get(port)
+        if dest and sk:
+            pkt = bytes([0x80, 0]) + seq.to_bytes(2, "big") + ts.to_bytes(4, "big") + ssrc.to_bytes(4, "big") + TOM
+            try:
+                sk.sendto(pkt, dest)
+            except OSError:
+                pass
+        seq = (seq + 1) & 0xFFFF
+        ts = (ts + 160) & 0xFFFFFFFF
+        time.sleep(0.02)
+
+
 def resumo(call_id):
     port = chamadas.pop(call_id, None)
     st = estado.get(port)
@@ -290,6 +329,17 @@ def answer_invite(addr, lines, text, first):
     porta = chamadas[call_id]
     st = estado[porta]
     modo = st["modo"]
+    # para onde o app quer o audio (c= / m=audio da oferta)
+    ip_app, porta_app = HOST, None
+    for l in text.split("\r\n"):
+        if l.startswith("c=IN IP4 "):
+            ip_app = l[9:].strip()
+        elif l.startswith("m=audio "):
+            porta_app = int(l.split()[1])
+    if porta_app:
+        st["dest"] = (ip_app, porta_app)
+    if novo and not modo.startswith("opus"):
+        threading.Thread(target=rtp_sender, args=(porta, st), daemon=True).start()
     if modo.startswith("opus"):
         cod = pt_de("opus/48000")
         codec, linhas = "opus/48000/2", ["a=rtpmap:%d opus/48000/2" % cod, "a=fmtp:%d useinbandfec=1" % cod]
@@ -349,8 +399,9 @@ while True:
         fromu = _re.search(r"sip:([^@>;]+)@", header(lines, "from", "f"))
         validade = "0" if (exp == "0" or (cexp and cexp.group(1) == "0")) else (cexp.group(1) if cexp else exp)
         print("   REGISTER de %s, expires=%s" % (fromu.group(1) if fromu else "?", validade), flush=True)
-        if m and fromu and validade != "0":
-            contato_app[fromu.group(1)] = (m.group(2), int(m.group(3)))
+        if fromu and validade != "0":
+            # o Contact do app nao traz a porta: vale o endereco de onde o REGISTER veio
+            contato_app[fromu.group(1)] = addr
         reply(addr, 200, "OK", lines, contact + ["Expires: 3600"])
     elif method == "INVITE":
         reply(addr, 180, "Ringing", lines, ["Contact: <sip:%s:%d>" % (HOST, PORT)])

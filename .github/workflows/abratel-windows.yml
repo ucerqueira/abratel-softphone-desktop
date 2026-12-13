@@ -450,8 +450,9 @@ jobs:
               Check (-not (UiaHas $p 'Ajuda') -and (UiaHas $p 'Suporte') -and (UiaHas $p 'Gravações')) "menu: sem Ajuda, com Gravacoes e Suporte"
               [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1
               # LETRAS no campo de discar: procura os contatos pelo nome
-              [System.Windows.Forms.SendKeys]::SendWait('ana'); Start-Sleep 2; Shot '6b-busca-por-nome-ana' $p
-              Check ([bool](UiaHas $p 'Ana Recep*')) "discar com letras: 'ana' mostra a Ana Recepcao"
+              # (a Ana foi ocultada no passo 4e e contatos ocultos ficam fora da busca: procura-se o Bruno, 929)
+              [System.Windows.Forms.SendKeys]::SendWait('bru'); Start-Sleep 2; Shot '6b-busca-por-nome-bru' $p
+              Check ([bool](UiaHas $p 'Bruno Suporte*')) "discar com letras: 'bru' mostra o Bruno Suporte"
               [System.Windows.Forms.SendKeys]::SendWait('xyz'); Start-Sleep 2; Shot '6c-busca-sem-resultado' $p
               Check ([bool](UiaHas $p 'Nenhum contato encontrado')) "discar com letras: sem resultado mostra 'Nenhum contato encontrado'"
               [System.Windows.Forms.SendKeys]::SendWait('{BACKSPACE 12}'); Start-Sleep 1
