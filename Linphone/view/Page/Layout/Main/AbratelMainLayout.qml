@@ -47,7 +47,11 @@ Item {
 		if (inCall)
 			sentDigits = ""
 	}
-	property int callDuration: callsModel.currentCall && callsModel.currentCall.core ? callsModel.currentCall.core.duration : 0
+	// time of the call being talked to (the one not on hold), for the Discar tab
+	property int callDuration: {
+		var c = activeCall()
+		return c && c.core ? c.core.duration : 0
+	}
 	function createContact(name, address) {
 		showTab(1)
 		contactForm.show(name, UtilsCpp.getUsername(address))
@@ -1118,6 +1122,10 @@ Item {
 				anchors.verticalCenter: parent.verticalCenter
 				width: Math.min(implicitWidth, Math.max(10, btn.width - 12 - (btn.iconSource.length > 0 ? 21 : 0)))
 				elide: Text.ElideRight
+				// two lines at most, broken between words (never in the middle of a word)
+				wrapMode: Text.WordWrap
+				maximumLineCount: 2
+				horizontalAlignment: Text.AlignHCenter
 				text: btn.label
 				color: btn.checked ? DefaultStyle.grey_0 : btn.labelColor
 				font.pixelSize: btn.labelSize
@@ -3104,15 +3112,17 @@ Item {
 					xhr.send(JSON.stringify(body))
 				}
 				Flickable {
+					id: supportFlick
 					anchors.fill: parent
 					anchors.margins: mainItem.pad
+					contentWidth: width
 					contentHeight: supportColumn.implicitHeight
 					clip: true
 					boundsBehavior: Flickable.StopAtBounds
 					Control.ScrollBar.vertical: Control.ScrollBar {}
 					ColumnLayout {
 						id: supportColumn
-						width: parent.width
+						width: supportFlick.width
 						spacing: 5
 						Text {
 							Layout.fillWidth: true
