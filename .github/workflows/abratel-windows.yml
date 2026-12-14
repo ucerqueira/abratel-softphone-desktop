@@ -345,6 +345,23 @@ jobs:
           New-ItemProperty -Path $wer -Name DumpFolder -Value (Resolve-Path shots\dumps).Path -PropertyType ExpandString -Force | Out-Null
           New-ItemProperty -Path $wer -Name DumpType -Value 1 -PropertyType DWord -Force | Out-Null
           New-ItemProperty -Path $wer -Name DumpCount -Value 4 -PropertyType DWord -Force | Out-Null
+          # ProcDump (Sysinternals) preso ao app na execucao principal: dump se o app levantar excecao fatal ou terminar
+          # sozinho (o WER dos runners nao grava LocalDumps)
+          $procdump = $null
+          try {
+            Invoke-WebRequest -UseBasicParsing 'https://download.sysinternals.com/files/Procdump.zip' -OutFile "$env:RUNNER_TEMP\procdump.zip" -TimeoutSec 60
+            Expand-Archive "$env:RUNNER_TEMP\procdump.zip" -DestinationPath "$env:RUNNER_TEMP\procdump" -Force
+            $procdump = Join-Path "$env:RUNNER_TEMP\procdump" 'procdump64.exe'
+            if (-not (Test-Path $procdump)) { $procdump = $null }
+          } catch { "procdump: nao baixou: $_" }
+          "procdump: $procdump"
+          $script:pd = $null
+          function Vigia($p) {
+            if (-not $procdump -or -not $p) { return }
+            $script:pd = Start-Process $procdump -ArgumentList "-accepteula -e -t $($p.Id) `"$((Resolve-Path shots\dumps).Path)`"" -PassThru -WindowStyle Hidden -RedirectStandardOutput shots\dumps\procdump.out.log
+            Start-Sleep 2
+          }
+          function SemVigia { if ($script:pd -and -not $script:pd.HasExited) { Stop-Process -Id $script:pd.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 1 } ; $script:pd = $null }
           # tema CLARO do Windows para os aplicativos (o do usuario); no fim ha uma execucao no tema escuro
           $tema = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
           New-Item -Path $tema -Force | Out-Null
@@ -416,6 +433,7 @@ jobs:
             $seed = "[sip]`ndefault_proxy=0`n`n[proxy_0]`nreg_proxy=<sip:127.0.0.1:5066;transport=udp>`nreg_identity=`"Teste CI`" <sip:928@127.0.0.1>`nreg_expires=3600`nreg_sendregister=1`n`n[proxy_1]`nreg_proxy=<sip:127.0.0.1:5066;transport=udp>`nreg_identity=`"Teste CI 2`" <sip:929@127.0.0.1>`nreg_expires=3600`nreg_sendregister=1`n`n[auth_info_0]`nusername=928`npasswd=SegredoCI123`nrealm=127.0.0.1`ndomain=127.0.0.1`n`n[abratel]`nsuporte_chave=chave-de-teste-ci`nsuporte_url=http://127.0.0.1:5067/app/suporte`n`n[ui]`nabratel_contacts_url=http://127.0.0.1:5067/contatos.json`nautomatically_record_calls=1`n`n[audio_codec_0]`nmime=opus`nrate=48000`nchannels=2`nenabled=0`n"
             [IO.File]::WriteAllText($rc.FullName, $seed)
             $p = Run 'run3' 40
+            Vigia $p
             Shot '3-discar' $p
             $r = Rect $p
             if ($r) {
@@ -653,6 +671,8 @@ jobs:
                 } else { "UIA: chave 'Manter a janela...' nao encontrada" }
               } catch { "UIA falhou: $_" }
             }
+            "run3: o app saiu sozinho? $($p.HasExited) (codigo $(if ($p.HasExited) { $p.ExitCode } else { '-' }))"
+            SemVigia
             Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 3
             # chamada em espera DESLIGADA nas execucoes 4 / 4b (volta ao padrao depois)
             $cfg = (Get-Content $rc.FullName) | Where-Object { $_ -notmatch '^abratel_accept_call_waiting=' }

@@ -46,11 +46,17 @@ Item {
 		browsing = false
 		if (inCall)
 			sentDigits = ""
+		callStartedAt = inCall ? Date.now() : 0
+		callDuration = 0
 	}
-	// time of the call being talked to (the one not on hold), for the Discar tab
-	property int callDuration: {
-		var c = activeCall()
-		return c && c.core ? c.core.duration : 0
+	// time since the call(s) started, for the Discar tab (a clock of its own: nothing is read from the calls)
+	property double callStartedAt: 0
+	property int callDuration: 0
+	Timer {
+		interval: 1000
+		repeat: true
+		running: mainItem.inCall
+		onTriggered: mainItem.callDuration = Math.floor((Date.now() - mainItem.callStartedAt) / 1000)
 	}
 	function createContact(name, address) {
 		showTab(1)
