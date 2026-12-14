@@ -41,6 +41,12 @@ Item {
 	// --- Calls in progress. While there is a call the user may look at Contatos / Histórico ("browsing"): the call card
 	//     is hidden, the Discar tab turns green with the time of the call, and Discar brings the card back. ---
 	readonly property bool inCall: callsView.count > 0
+	// 6.2.5.9: each new piece of the call screen can be turned off in the config ([abratel] feat_* = 0)
+	readonly property bool featMeters: UtilsCpp.abratelFlag("feat_meters", true)        // mic / speaker meters
+	readonly property bool featQuality: UtilsCpp.abratelFlag("feat_quality", true)      // quality bars + details
+	readonly property bool featMulticall: UtilsCpp.abratelFlag("feat_multicall", true)  // list of calls, switch, merge
+	readonly property bool featTabTimer: UtilsCpp.abratelFlag("feat_tabtimer", true)    // time on the Discar tab
+	readonly property bool featAnim: UtilsCpp.abratelFlag("feat_anim", true)            // blinking recording icon
 	property bool browsing: false
 	onInCallChanged: {
 		browsing = false
@@ -55,7 +61,7 @@ Item {
 	Timer {
 		interval: 1000
 		repeat: true
-		running: mainItem.inCall
+		running: mainItem.inCall && mainItem.featTabTimer
 		onTriggered: mainItem.callDuration = Math.floor((Date.now() - mainItem.callStartedAt) / 1000)
 	}
 	function createContact(name, address) {
@@ -344,6 +350,8 @@ Item {
 		confCalls = conf
 	}
 	function registerCard(card, add) {
+		if (!featMulticall)
+			return
 		var list = callCards.filter(function (c) { return c !== card })
 		if (add)
 			list.push(card)
@@ -1676,7 +1684,7 @@ Item {
 					// (while a panel covers the tabs, none is drawn as the current one)
 					property bool selected: tabs.currentIndex === index && !mainItem.panelOpen
 					// Discar during a call: green ("ocupado") with the time of the call
-					property bool busy: index === 0 && mainItem.inCall
+					property bool busy: index === 0 && mainItem.inCall && mainItem.featTabTimer
 					property int missed: index === 2 && mainItem.account && mainItem.account.core ? (mainItem.account.core.unreadCallNotifications || 0) : 0
 					objectName: "mainTab" + index
 					Layout.fillWidth: true
@@ -3283,8 +3291,8 @@ Item {
 					// two calls or more: how many, "Juntar" (3-way call) and, in the 3-way call, "Desligar todas"
 					header: Item {
 						width: callsView.width
-						height: mainItem.liveCalls > 1 ? multiRow.implicitHeight + 10 : 0
-						visible: mainItem.liveCalls > 1
+						height: mainItem.featMulticall && mainItem.liveCalls > 1 ? multiRow.implicitHeight + 10 : 0
+						visible: mainItem.featMulticall && mainItem.liveCalls > 1
 						RowLayout {
 							id: multiRow
 							anchors.left: parent.left
@@ -3340,12 +3348,12 @@ Item {
 						// several calls: the ones on hold and the ones in the 3-way call are one compact row each
 						property bool held: callState === LinphoneEnums.CallState.Paused || callState === LinphoneEnums.CallState.Pausing
 						property bool inConf: call && call.core ? call.core.isConference : false
-						property bool compact: mainItem.liveCalls > 1 && (held || inConf) && !ended
+						property bool compact: mainItem.featMulticall && mainItem.liveCalls > 1 && (held || inConf) && !ended
 						onHeldChanged: mainItem.updateCalls()
 						onInConfChanged: mainItem.updateCalls()
 						onEndedChanged: {
 							mainItem.updateCalls()
-							if (ended && !held && mainItem.liveCalls >= 1)
+							if (mainItem.featMulticall && ended && !held && mainItem.liveCalls >= 1)
 								leftoverTimer.restart()
 						}
 						onIncomingChanged: {
@@ -3552,9 +3560,9 @@ Item {
 								// quality of the audio, like the mobile app: bars; a click shows the details
 								Rectangle {
 									id: qualityButton
-									property var stats: card.call && card.call.core ? card.call.core.abratelStats : ({})
+									property var stats: mainItem.featQuality && card.call && card.call.core ? card.call.core.abratelStats : ({})
 									property int bars: mainItem.qualityBars(stats)
-									visible: card.running
+									visible: card.running && mainItem.featQuality
 									anchors.verticalCenter: parent.verticalCenter
 									width: 26
 									height: 20
@@ -3644,7 +3652,7 @@ Item {
 										colorizationColor: mainItem.cRed
 										fillMode: Image.PreserveAspectFit
 										SequentialAnimation on opacity {
-											running: card.recording && !card.ended
+											running: mainItem.featAnim && card.recording && !card.ended
 											loops: Animation.Infinite
 											NumberAnimation { to: 0.25; duration: 600 }
 											NumberAnimation { to: 1; duration: 600 }
@@ -3664,20 +3672,20 @@ Item {
 							// live level of the microphone (your voice) and of the speaker (the other side)
 							RowLayout {
 								objectName: "callLevelMeters"
-								visible: card.running
+								visible: card.running && mainItem.featMeters
 								Layout.fillWidth: true
 								spacing: 6
 								LevelMeter {
 									Layout.fillWidth: true
 									iconSource: AppIcons.microphone
-									level: card.call && card.call.core && !card.call.core.microphoneMuted ? card.call.core.microVolume : 0
+									level: mainItem.featMeters && card.call && card.call.core && !card.call.core.microphoneMuted ? card.call.core.microVolume : 0
 									//: "Nível do microfone"
 									name: qsTr("abratel_level_microphone")
 								}
 								LevelMeter {
 									Layout.fillWidth: true
 									iconSource: AppIcons.speaker
-									level: card.call && card.call.core ? card.call.core.speakerVolume : 0
+									level: mainItem.featMeters && card.call && card.call.core ? card.call.core.speakerVolume : 0
 									//: "Nível do alto-falante"
 									name: qsTr("abratel_level_speaker")
 								}

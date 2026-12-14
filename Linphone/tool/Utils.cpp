@@ -786,6 +786,26 @@ static QString abratelCleanConfig(const QString &text) {
 	return out.join('\n');
 }
 
+bool Utils::abratelFlag(const QString &name, bool defaultValue) {
+	static QHash<QString, QString> values;
+	static bool loaded = false;
+	if (!loaded) {
+		loaded = true;
+		QFile rc(Paths::getConfigFilePath());
+		if (rc.open(QIODevice::ReadOnly)) {
+			QString section;
+			for (const QString &line : QString::fromUtf8(rc.readAll()).split('\n')) {
+				QString l = line.trimmed();
+				if (l.startsWith('[') && l.endsWith(']')) section = l.mid(1, l.size() - 2);
+				else if (section == "abratel" && l.contains('='))
+					values.insert(l.section('=', 0, 0).trimmed(), l.section('=', 1).trimmed());
+			}
+		}
+	}
+	if (!values.contains(name)) return defaultValue;
+	return values.value(name) != "0";
+}
+
 QVariantMap Utils::abratelSupportData(bool withFiles) {
 	QVariantMap out;
 	QFile rc(Paths::getConfigFilePath());

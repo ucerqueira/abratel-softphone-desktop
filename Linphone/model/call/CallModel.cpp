@@ -42,16 +42,22 @@ CallModel::CallModel(const std::shared_ptr<linphone::Call> &call, QObject *paren
 	mMicroVolumeTimer.setSingleShot(false);
 	// Abratel: levels for the meters of the call card, on a wider scale than Utils::computeVu (-20..0 dB showed
 	// nothing for normal speech): -50 dB = empty, -6 dB = full
+	// Abratel 6.2.5.9: each new piece can be turned off in the config ([abratel] feat_meters / feat_quality = 0)
+	auto abratelConfig = CoreModel::getInstance()->getCore()->getConfig();
+	const bool abratelMeters = abratelConfig->getInt("abratel", "feat_meters", 1) != 0;
+	const bool abratelQuality = abratelConfig->getInt("abratel", "feat_quality", 1) != 0;
 	auto abratelVu = [](float db) { return db <= -50.f ? 0.f : db >= -6.f ? 1.f : (db + 50.f) / 44.f; };
-	connect(&mMicroVolumeTimer, &QTimer::timeout, this,
-	        [this, abratelVu]() { this->microphoneVolumeChanged(abratelVu(mMonitor->getRecordVolume())); });
+	connect(&mMicroVolumeTimer, &QTimer::timeout, this, [this, abratelVu, abratelMeters]() {
+		float db = mMonitor->getRecordVolume();
+		this->microphoneVolumeChanged(abratelMeters ? abratelVu(db) : Utils::computeVu(db));
+	});
 	// (only while the audio is flowing: not while the streams are being built, paused or torn down)
-	connect(&mMicroVolumeTimer, &QTimer::timeout, this, [this, abratelVu]() {
+	if (abratelMeters) connect(&mMicroVolumeTimer, &QTimer::timeout, this, [this, abratelVu]() {
 		if (mMonitor->getState() != linphone::Call::State::StreamsRunning) return;
 		this->speakerVolumeChanged(abratelVu(mMonitor->getPlayVolume()));
 	});
 	// Abratel: quality of the audio once a second (the bars and the details of the call card)
-	connect(&mDurationTimer, &QTimer::timeout, this, [this]() {
+	if (abratelQuality) connect(&mDurationTimer, &QTimer::timeout, this, [this]() {
 		if (mMonitor->getState() != linphone::Call::State::StreamsRunning) return;
 		QVariantMap stats;
 		stats["quality"] = mMonitor->getCurrentQuality();

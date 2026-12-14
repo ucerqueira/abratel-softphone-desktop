@@ -216,6 +216,8 @@ public:
 	Q_INVOKABLE static QString abratelReadTextFile(const QUrl &url);
 	Q_INVOKABLE static bool abratelWriteTextFile(const QUrl &url, const QString &text);
 	Q_INVOKABLE static QVariantMap abratelSupportData(bool withFiles);
+	// [abratel] <name> of the config (1 / 0), read once from the file; for the pieces that can be turned off
+	Q_INVOKABLE static bool abratelFlag(const QString &name, bool defaultValue);
 	Q_INVOKABLE static void openNativeDialog(QString currentFolder = QString());
 
 	static QList<QSharedPointer<DownloadablePayloadTypeCore>> getDownloadableVideoPayloadTypes();

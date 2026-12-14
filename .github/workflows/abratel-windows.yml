@@ -22,6 +22,9 @@ env:
   SCCACHE_DIR: 'C:\sccache'
   SCCACHE_CACHE_SIZE: 6G
   SCCACHE_IDLE_TIMEOUT: '0'
+  # pedacos novos do 6.2.5.9 desligados no teste (separados por virgula): meters, quality, multicall, tabtimer, anim.
+  # Vao para o linphonerc semeado como [abratel] feat_<nome>=0; as conferencias deles viram PULADO.
+  ABRATEL_FEATS_OFF: ''
 
 jobs:
   windows:
@@ -368,6 +371,12 @@ jobs:
           "tema dos aplicativos antes: AppsUseLightTheme=$((Get-ItemProperty -Path $tema -ErrorAction SilentlyContinue).AppsUseLightTheme)"
           Set-ItemProperty -Path $tema -Name AppsUseLightTheme -Value 1 -Type DWord
           # Conferencias (OK / FALHOU) que o passo "Conferencias" le no fim
+          function Feat($n) { return -not (($env:ABRATEL_FEATS_OFF -split ',' | ForEach-Object { $_.Trim() }) -contains $n) }
+          function CheckF($feat, $ok, $texto) {
+            if (Feat $feat) { Check $ok $texto }
+            else { $l = "PULADO  $texto (desligado no teste: feat_$feat=0)"; Write-Host $l; Add-Content -Path shots\conferencia.txt -Value $l -Encoding UTF8 }
+          }
+          "pedacos desligados no teste: '$env:ABRATEL_FEATS_OFF'"
           function Check($ok, $texto) {
             $linha = "$(if ($ok) { 'OK     ' } else { 'FALHOU ' }) $texto"
             Write-Host $linha
@@ -431,6 +440,7 @@ jobs:
           if ($rc) {
             $srv = Start-Process python -ArgumentList '.github\abratel-sip-fake.py' -PassThru -NoNewWindow -RedirectStandardOutput 'shots\sip-fake.log' -RedirectStandardError 'shots\sip-fake.err.log'
             $seed = "[sip]`ndefault_proxy=0`n`n[proxy_0]`nreg_proxy=<sip:127.0.0.1:5066;transport=udp>`nreg_identity=`"Teste CI`" <sip:928@127.0.0.1>`nreg_expires=3600`nreg_sendregister=1`n`n[proxy_1]`nreg_proxy=<sip:127.0.0.1:5066;transport=udp>`nreg_identity=`"Teste CI 2`" <sip:929@127.0.0.1>`nreg_expires=3600`nreg_sendregister=1`n`n[auth_info_0]`nusername=928`npasswd=SegredoCI123`nrealm=127.0.0.1`ndomain=127.0.0.1`n`n[abratel]`nsuporte_chave=chave-de-teste-ci`nsuporte_url=http://127.0.0.1:5067/app/suporte`n`n[ui]`nabratel_contacts_url=http://127.0.0.1:5067/contatos.json`nautomatically_record_calls=1`n`n[audio_codec_0]`nmime=opus`nrate=48000`nchannels=2`nenabled=0`n"
+            foreach ($f in ($env:ABRATEL_FEATS_OFF -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })) { $seed = $seed -replace "\[abratel\]`n", "[abratel]`nfeat_$f=0`n" }
             [IO.File]::WriteAllText($rc.FullName, $seed)
             $p = Run 'run3' 40
             Vigia $p
@@ -554,15 +564,15 @@ jobs:
               # CHAMADA COM MEDIDORES, QUALIDADE, ABAS DURANTE A CHAMADA, DTMF LONGO, DUAS CHAMADAS, JUNTAR
               [W]::SetForegroundWindow($h) | Out-Null; Start-Sleep 1
               [System.Windows.Forms.SendKeys]::SendWait('4004{ENTER}'); Start-Sleep 9; Shot '16j-chamada-medidores-e-qualidade' $p
-              Check ([bool](UiaHas $p 'Nível do microfone*') -and [bool](UiaHas $p 'Nível do alto-falante*')) "chamada: medidores do microfone e do alto-falante"
+              CheckF 'meters' ([bool](UiaHas $p 'Nível do microfone*') -and [bool](UiaHas $p 'Nível do alto-falante*')) "chamada: medidores do microfone e do alto-falante"
               Btn $p 'Qualidade da chamada' 0 0 | Out-Null; Start-Sleep 2; Shot '16k-qualidade-detalhes' $p
               $qd = UiaHas $p 'Codec:*'
-              Check ($qd -match 'Codec:' -and $qd -match 'kbit/s' -and $qd -match 'Jitter') "qualidade: o clique nas barras mostra codec, banda, perda, jitter e ida e volta ($($qd -replace "`r?`n", ' | '))"
+              CheckF 'quality' ($qd -match 'Codec:' -and $qd -match 'kbit/s' -and $qd -match 'Jitter') "qualidade: o clique nas barras mostra codec, banda, perda, jitter e ida e volta ($($qd -replace "`r?`n", ' | '))"
               [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1
               # abas durante a chamada: Contatos e Historico abrem; Discar fica verde com o tempo e volta para a chamada
               Btn $p 'Contatos' 0 0 'TabItem' | Out-Null; Start-Sleep 3; Shot '16k2-contatos-durante-a-chamada' $p
               $tabT = UiaHas $p 'Discar *:*'
-              Check ([bool]$tabT -and -not (UiaFind $p 'Desligar' 'Button')) "durante a chamada: Contatos abre e a aba Discar mostra o tempo da chamada ($tabT)"
+              CheckF 'tabtimer' ([bool]$tabT -and -not (UiaFind $p 'Desligar' 'Button')) "durante a chamada: Contatos abre e a aba Discar mostra o tempo da chamada ($tabT)"
               Btn $p 'Histórico' 0 0 'TabItem' | Out-Null; Start-Sleep 3; Shot '16k3-historico-durante-a-chamada' $p
               Btn $p 'Discar' 0 0 'TabItem' | Out-Null; Start-Sleep 3; Shot '16k4-volta-para-a-chamada' $p
               Check ([bool](UiaFind $p 'Desligar' 'Button')) "durante a chamada: a aba Discar volta para a chamada"
@@ -572,25 +582,29 @@ jobs:
               Start-Sleep 2; Shot '16l-dtmf-muitos-digitos' $p
               $env1 = UiaHas $p 'Enviado:*'
               Check ($env1 -match '345678$') "DTMF: a linha Enviado mostra os ultimos digitos depois de 28 teclas ($env1)"
-              # Nova chamada (4005): a primeira vai para a espera e as duas aparecem na lista
-              Btn $p 'Nova chamada' 0 0 | Out-Null; Start-Sleep 2
-              [System.Windows.Forms.SendKeys]::SendWait('4005{ENTER}'); Start-Sleep 9; Shot '16m-duas-chamadas' $p
-              Check ([bool](UiaFind $p 'Juntar' 'Button') -and [bool](UiaFind $p 'Retomar' 'Button')) "duas chamadas: lista com a primeira em espera (Retomar) e o botao Juntar"
-              # trocar: Retomar na primeira -> a segunda vai para a espera
-              Btn $p 'Retomar' 0 0 | Out-Null; Start-Sleep 7; Shot '16n-trocou-de-chamada' $p
-              Check ([bool](UiaFind $p 'Retomar' 'Button')) "duas chamadas: Retomar troca (a outra fica em espera)"
-              # Juntar: conferencia a tres feita pelo app
-              Btn $p 'Juntar' 0 0 | Out-Null; Start-Sleep 9; Shot '16o-conferencia-a-tres' $p
-              $conf = LogDoApp 'Abratel: local audio conference'
-              Check ($conf -match 'created' -and [bool](UiaFind $p 'Desligar todas' 'Button')) "duas chamadas: Juntar faz a conferencia a tres ($conf)"
-              Btn $p 'Desligar todas' 0 0 | Out-Null; Start-Sleep 7; Shot '16o2-depois-de-desligar-todas' $p
-              # desistir da segunda chamada volta para a primeira (sai da espera sozinha)
-              [W]::SetForegroundWindow($h) | Out-Null; Start-Sleep 1
-              [System.Windows.Forms.SendKeys]::SendWait('4004{ENTER}'); Start-Sleep 9
-              Btn $p 'Nova chamada' 0 0 | Out-Null; Start-Sleep 2
-              [System.Windows.Forms.SendKeys]::SendWait('4006{ENTER}'); Start-Sleep 6; Shot '16p-segunda-chamada' $p
-              Btn $p 'Desligar' 0 0 | Out-Null; Start-Sleep 7; Shot '16q-desligou-a-segunda-volta-a-primeira' $p
-              Check (-not (UiaFind $p 'Retomar' 'Button') -and [bool](UiaFind $p 'Mudo' 'Button')) "duas chamadas: desligar a segunda volta para a primeira, fora da espera"
+              if (Feat 'multicall') {
+                # Nova chamada (4005): a primeira vai para a espera e as duas aparecem na lista
+                Btn $p 'Nova chamada' 0 0 | Out-Null; Start-Sleep 2
+                [System.Windows.Forms.SendKeys]::SendWait('4005{ENTER}'); Start-Sleep 9; Shot '16m-duas-chamadas' $p
+                CheckF 'multicall' ([bool](UiaFind $p 'Juntar' 'Button') -and [bool](UiaFind $p 'Retomar' 'Button')) "duas chamadas: lista com a primeira em espera (Retomar) e o botao Juntar"
+                # trocar: Retomar na primeira -> a segunda vai para a espera
+                Btn $p 'Retomar' 0 0 | Out-Null; Start-Sleep 7; Shot '16n-trocou-de-chamada' $p
+                CheckF 'multicall' ([bool](UiaFind $p 'Retomar' 'Button')) "duas chamadas: Retomar troca (a outra fica em espera)"
+                # Juntar: conferencia a tres feita pelo app
+                Btn $p 'Juntar' 0 0 | Out-Null; Start-Sleep 9; Shot '16o-conferencia-a-tres' $p
+                $conf = LogDoApp 'Abratel: local audio conference'
+                CheckF 'multicall' ($conf -match 'created' -and [bool](UiaFind $p 'Desligar todas' 'Button')) "duas chamadas: Juntar faz a conferencia a tres ($conf)"
+                Btn $p 'Desligar todas' 0 0 | Out-Null; Start-Sleep 7; Shot '16o2-depois-de-desligar-todas' $p
+                # desistir da segunda chamada volta para a primeira (sai da espera sozinha)
+                [W]::SetForegroundWindow($h) | Out-Null; Start-Sleep 1
+                [System.Windows.Forms.SendKeys]::SendWait('4004{ENTER}'); Start-Sleep 9
+                Btn $p 'Nova chamada' 0 0 | Out-Null; Start-Sleep 2
+                [System.Windows.Forms.SendKeys]::SendWait('4006{ENTER}'); Start-Sleep 6; Shot '16p-segunda-chamada' $p
+                Btn $p 'Desligar' 0 0 | Out-Null; Start-Sleep 7; Shot '16q-desligou-a-segunda-volta-a-primeira' $p
+                CheckF 'multicall' (-not (UiaFind $p 'Retomar' 'Button') -and [bool](UiaFind $p 'Mudo' 'Button')) "duas chamadas: desligar a segunda volta para a primeira, fora da espera"
+              } else {
+                foreach ($t in 'duas chamadas: lista com a primeira em espera (Retomar) e o botao Juntar', 'duas chamadas: Retomar troca (a outra fica em espera)', 'duas chamadas: Juntar faz a conferencia a tres', 'duas chamadas: desligar a segunda volta para a primeira, fora da espera') { CheckF 'multicall' $false $t }
+              }
               # CHAMADA EM ESPERA (padrao: aceita): uma chamada que chega durante esta aparece com Atender / Recusar
               try { Invoke-WebRequest -UseBasicParsing 'http://127.0.0.1:5067/ligar?de=5550' -TimeoutSec 5 | Out-Null } catch { "ligar: $_" }
               Start-Sleep 4; Shot '16r-chamada-em-espera-chegando' $p
