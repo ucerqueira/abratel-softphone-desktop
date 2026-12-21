@@ -2976,10 +2976,17 @@ Item {
 					var info = mainItem.manualInfo(acc)
 					console.info("[Abratel] contas: removendo uma conta" + (info ? " (adicionada à mão)" : " (da ativação Abratel)"))
 					mainItem.setCustomName(acc, "")
+					// other accounts of the Abratel activation (not added by hand) that stay
+					var otherAbratel = 0
+					for (var i = 0; i < accountProxy.count; ++i) {
+						var a = accountProxy.getAt(i)
+						if (a && a.core && a !== acc && mainItem.accountKey(a) !== mainItem.accountKey(acc) && !mainItem.manualInfo(a))
+							otherAbratel++
+					}
 					if (info)
 						mainItem.forgetManualAccount(info)
-					else {
-						// the activation goes with its account: support key, contacts URL and the downloaded list
+					else if (otherAbratel === 0) {
+						// the last account of the activation: its support key, contacts URL and downloaded list go too
 						UtilsCpp.abratelForgetActivation()
 						recentStore.serverContacts = ""
 						recentStore.invalidKey = ""
