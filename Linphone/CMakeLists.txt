@@ -22,7 +22,7 @@ set(APP_TARGETS ${LinphoneCxx_TARGET}
 				${LibLinphone_TARGET})#Liblinphone
 
 set(QT_DEFAULT_MAJOR_VERSION 6)
-set(QT_PACKAGES Quick Qml Widgets Svg Test NetworkAuth Concurrent)# Search Core at first for initialize Qt scripts for next find_packages.
+set(QT_PACKAGES Quick Qml Widgets Svg Test NetworkAuth Concurrent Multimedia)# Abratel: Multimedia = player of the recordings. Search Core at first for initialize Qt scripts for next find_packages.
 if (UNIX AND NOT APPLE)
 	list(APPEND QT_PACKAGES DBus)
 endif()
@@ -82,7 +82,22 @@ set(LINPHONE_MICRO_VERSION)
 set(LINPHONE_BRANCH_VERSION)
 bc_parse_full_version(${LINPHONEAPP_VERSION} LINPHONE_MAJOR_VERSION LINPHONE_MINOR_VERSION LINPHONE_MICRO_VERSION LINPHONE_BRANCH_VERSION)
 
-set(LINPHONEAPP_SHORT_VERSION "${LINPHONE_MAJOR_VERSION}.${LINPHONE_MINOR_VERSION}.${LINPHONE_MICRO_VERSION}.${ABRATEL_BUILD}") # Abratel: upstream version + our build counter
+# Abratel: the version shown is our own single integer (ABRATEL_BUILD, e.g. 65); the Linphone base version and the
+# build date / commit only appear in "Sobre" (abratel_build.h, rewritten at each configure: only Utils.cpp includes it)
+set(LINPHONEAPP_SHORT_VERSION "${ABRATEL_BUILD}")
+set(ABRATEL_BASE_VERSION "${LINPHONE_MAJOR_VERSION}.${LINPHONE_MINOR_VERSION}.${LINPHONE_MICRO_VERSION}")
+string(TIMESTAMP ABRATEL_BUILD_DATE "%d/%m/%Y %H:%M UTC" UTC)
+set(ABRATEL_GIT_COMMIT "")
+execute_process(
+	COMMAND git rev-parse --short=9 HEAD
+	WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+	OUTPUT_VARIABLE ABRATEL_GIT_COMMIT
+	OUTPUT_STRIP_TRAILING_WHITESPACE
+	ERROR_QUIET
+)
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/abratel_build.h"
+	"#pragma once\n#define ABRATEL_VERSION \"${ABRATEL_BUILD}\"\n#define ABRATEL_BASE_VERSION \"${ABRATEL_BASE_VERSION}\"\n"
+	"#define ABRATEL_BUILD_DATE \"${ABRATEL_BUILD_DATE}\"\n#define ABRATEL_GIT_COMMIT \"${ABRATEL_GIT_COMMIT}\"\n")
 
 set(GIT_BRANCH_NAME)
 execute_process(
