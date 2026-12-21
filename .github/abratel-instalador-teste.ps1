@@ -249,6 +249,23 @@ Check ((Conta $rc) -eq $contaAntes) "conta mantida: $(Conta $rc)"
 Check ((Atalhos) -eq $atalhosAntes) "atalhos e contatos do usuario mantidos"
 Check ((OpusLigado $rc) -match '(?i)opus=1') "Opus continua ligado: $(OpusLigado $rc)"
 
+# 4) 65: link de ativacao proprio "abratelphone-config:" registrado pelo instalador (nao o "linphone-config:"): o Windows
+#    abre o exe instalado com o link, e o app que ja esta aberto recebe o link (instancia unica). Usa um endereco que
+#    NAO e da Abratel: o app tem de recusar (nada e baixado).
+$cmd = (Get-ItemProperty -Path 'Registry::HKEY_CLASSES_ROOT\abratelphone-config\shell\open\command' -ErrorAction SilentlyContinue).'(default)'
+$proto = (Get-ItemProperty -Path 'Registry::HKEY_CLASSES_ROOT\abratelphone-config' -ErrorAction SilentlyContinue).'URL Protocol'
+$lin = Test-Path 'Registry::HKEY_CLASSES_ROOT\linphone-config'
+"registro: abratelphone-config -> $cmd (URL Protocol: '$proto'); linphone-config existe: $lin"
+if (-not (AppRodando)) { Start-Process (InstaladoExe).FullName | Out-Null; Start-Sleep 30 }
+$antes = @(Get-Process abratel-softphone -ErrorAction SilentlyContinue).Count
+try { Start-Process 'abratelphone-config:https://example.invalid/app/sp/0123456789abcdef' } catch { "abrir o link falhou: $_" }
+Start-Sleep 12
+$recebido = UltimaLinhaDoLog 'Abratel: activation link received'
+$recusado = UltimaLinhaDoLog 'Abratel: activation link refused'
+$depois = @(Get-Process abratel-softphone -ErrorAction SilentlyContinue).Count
+FotoDoApp 'A5-depois-do-link-abratelphone-config'
+Check ($cmd -match 'abratel-softphone\.exe' -and $cmd -match '%1' -and $recebido -match 'example\.invalid' -and $recusado -match 'example\.invalid' -and $depois -eq $antes) "link abratelphone-config: registrado ($cmd), abre o app ja aberto (instancias $antes -> $depois), que recebe o link e recusa endereco fora da Abratel :: $recebido"
+
 Get-Process abratel-softphone -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 Stop-Process -Id $srv.Id -Force -ErrorAction SilentlyContinue
 "--- servidor de mentira durante o teste do instalador"

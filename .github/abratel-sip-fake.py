@@ -22,7 +22,11 @@ A lista de contatos pede atualizacao a cada 60 s ("atualizar_seg") e MUDA sozinh
 Tambem (6.2.5.9):
   POST /app/suporte   recebe o formulario de Suporte do app (suporte_url do teste), confere os anexos (linphonerc sem a
                       senha semeada, log.gz que descompacta) e responde {"numero": "CI-4242"}.
-  POST /app/reenviar  "Receber nova configuracao por e-mail" (mock: nunca o portal de verdade); responde ok + e-mail
+  POST /app/reenviar  "Receber nova configuracao por e-mail" (mock: nunca o portal de verdade); responde ok + e-mail;
+                      com a chave "chave-invalida-ci" responde 403 {"ok": false, "erro": "... de novo ..."} (o app tem de
+                      mostrar "novamente" e o aviso de ativar de novo em Contas)
+(65) POST /app/suporte confere tambem contato.nome / contato.email, info.discados, info.contas e o anexo app.log.
+(65) Duas chamadas ao MESMO numero ao mesmo tempo: a segunda ganha outra porta RTP (teste da conferencia "Juntar").
   GET  /ligar?de=N    o servidor LIGA para o ramal 928 (INVITE para o Contact do REGISTER) e mostra a resposta do app
                       (180 = chamada em espera aceita; 486 = ocupado, chamada em espera desligada).
 """
@@ -84,14 +88,18 @@ class Contatos(http.server.BaseHTTPRequestHandler):
                 d = {}
             print(time.strftime("%H:%M:%S"), "REENVIO pedido: chave=%s plataforma=%s campos=%s" % (
                 "sim" if d.get("chave") else "NAO", d.get("plataforma"), ",".join(sorted(d.keys()))), flush=True)
-            body = json.dumps({"ok": True, "email": "u***@exemplo.com.br"}).encode()
-            self.send_response(200)
+            if d.get("chave") == "chave-invalida-ci":
+                body = json.dumps({"ok": False, "erro": "Este aparelho precisa ser ativado de novo pelo portal."}).encode()
+                self.send_response(403)
+            else:
+                body = json.dumps({"ok": True, "email": "u***@exemplo.com.br"}).encode()
+                self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
             return
-        resposta = {"numero": "CI-4242"}
+        resposta = {"ok": True, "numero": "CI-4242"}
         try:
             d = json.loads(raw.decode("utf-8"))
             anexos = []
@@ -112,14 +120,22 @@ class Contatos(http.server.BaseHTTPRequestHandler):
                 if SENHA_SEMEADA.encode() in texto and a.get("nome", "").startswith("linphonerc"):
                     vazou = True
                 anexos.append("%s %d bytes%s" % (a.get("nome"), len(dado), extra))
-            print(time.strftime("%H:%M:%S"), "SUPORTE recebido: assunto=%r chave=%s plataforma=%s mensagem=%r contato=%s info=%s enviarConfig=%s anexos=[%s] total=%d bytes senha_no_config=%s" % (
-                d.get("assunto"), "sim" if d.get("chave") else "NAO", d.get("plataforma"), d.get("mensagem"), json.dumps(d.get("contato"), ensure_ascii=False),
-                json.dumps(d.get("info"), ensure_ascii=False), d.get("enviarConfig"), "; ".join(anexos), total, "VAZOU" if vazou else "nao"), flush=True)
+            info = d.get("info") or {}
+            contato = d.get("contato") or {}
+            discados = info.get("discados") or []
+            print(time.strftime("%H:%M:%S"), "SUPORTE recebido: assunto=%r chave=%s plataforma=%s mensagem=%r nome=%r email=%r ramal=%s versao=%s app=%s contas=%d discados=%d enviarConfig=%s anexos=[%s] total=%d bytes senha_no_config=%s" % (
+                d.get("assunto"), "sim" if d.get("chave") else "NAO", d.get("plataforma"), d.get("mensagem"), contato.get("nome"), contato.get("email"),
+                info.get("ramal"), info.get("versao"), info.get("app"), len(info.get("contas") or []), len(discados), d.get("enviarConfig"),
+                "; ".join(anexos), total, "VAZOU" if vazou else "nao"), flush=True)
+            print(time.strftime("%H:%M:%S"), "SUPORTE: contas=%s discados[0:3]=%s windows=%r" % (
+                json.dumps(info.get("contas"), ensure_ascii=False), json.dumps(discados[:3], ensure_ascii=False), info.get("windows")), flush=True)
+            if not contato.get("nome") or "@" not in (contato.get("email") or ""):
+                resposta = {"ok": False, "erro": "nome e e-mail sao obrigatorios"}
         except Exception as e:
             print(time.strftime("%H:%M:%S"), "SUPORTE: corpo invalido: %s" % e, flush=True)
             resposta = {"erro": "corpo invalido"}
         body = json.dumps(resposta).encode()
-        self.send_response(201 if "numero" in resposta else 400)
+        self.send_response(201 if resposta.get("ok") else 400)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
@@ -356,6 +372,13 @@ def answer_invite(addr, lines, text, first):
         if modo.startswith("opus") and pt_de("opus/48000") is None:
             print("   A OFERTA NAO TEM OPUS: atendendo com PCMU", flush=True)
             modo, porta = PADRAO
+        if porta in estado:
+            # (65) outra chamada ainda usa esta porta (duas chamadas ao mesmo numero): porta extra so para esta
+            extra = next(p for p in range(40020, 40060, 2) if p not in estado and p not in RTP_SOCKS)
+            threading.Thread(target=rtp_listener, args=(extra,), daemon=True).start()
+            time.sleep(0.2)
+            print("   porta %d ocupada por outra chamada: esta usa a %d" % (porta, extra), flush=True)
+            porta = extra
         chamadas[call_id] = porta
         estado[porta] = {"call_id": call_id, "modo": modo, "destino": destino, "vistos": {}, "teclas": [], "duracoes": [], "audio": {}}
     porta = chamadas[call_id]
