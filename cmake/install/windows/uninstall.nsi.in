@@ -15,4 +15,5 @@ DeleteRegKey HKCR "@APPLICATION_NAME@.sips-@EXECUTABLE_NAME@"
 DeleteRegKey HKCR "@APPLICATION_NAME@.@EXECUTABLE_NAME@-config"
 DeleteRegKey HKCR "@APPLICATION_NAME@.tel"
 DeleteRegKey HKCR "@APPLICATION_NAME@.callto"
-
+DeleteRegKey HKCR "abratelphone-config"
+DeleteRegKey HKCU "Software\Classes\abratelphone-config"

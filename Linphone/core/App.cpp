@@ -314,7 +314,8 @@ App::App(int &argc, char *argv[])
 	lDebug() << "Starting app with Qt version" << qVersion();
 	QCoreApplication::setApplicationName(EXECUTABLE_NAME);
 	QApplication::setOrganizationDomain(EXECUTABLE_NAME);
-	QCoreApplication::setApplicationVersion(APPLICATION_SEMVER);
+	// Abratel: the version of the app is our single integer (65, 66...), also in the User-Agent
+	QCoreApplication::setApplicationVersion(LINPHONEAPP_SHORT_VERSION);
 
 	// If not OpenGL, createRender is never call.
 	QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGL);
@@ -336,6 +337,25 @@ App::App(int &argc, char *argv[])
 	               .arg(Utils::getOsProduct())
 	               .arg(qVersion());
 	lInfo() << "at " << QDir().absolutePath();
+#ifdef Q_OS_WIN
+	// Abratel 65: the activation link "abratelphone-config:<https URL>" opens this exe (the installer registers it for
+	// the whole computer; this keeps the current user's registration pointing at the exe that is running, also for
+	// a copy that was not installed). Another instance that receives it hands the link over to this one.
+	if (isPrimary()) {
+		const QString exe = QDir::toNativeSeparators(applicationFilePath());
+		const QString command = QStringLiteral("\"%1\" \"%2\"").arg(exe, QStringLiteral("%1"));
+		QSettings scheme(QStringLiteral("HKEY_CURRENT_USER\\Software\\Classes\\abratelphone-config"),
+		                 QSettings::NativeFormat);
+		if (scheme.value("shell/open/command/.").toString() != command) {
+			scheme.setValue(".", QStringLiteral("URL:Abratel Phone"));
+			scheme.setValue("URL Protocol", QString());
+			scheme.setValue("DefaultIcon/.", QStringLiteral("\"%1\",0").arg(exe));
+			scheme.setValue("shell/open/command/.", command);
+			scheme.sync();
+			lInfo() << "Abratel: abratelphone-config: registered for the current user ->" << exe;
+		}
+	}
+#endif
 	mCurrentDate = QDate::currentDate();
 	mAutoStart = autoStartEnabled();
 	mDateUpdateTimer.setInterval(60000);

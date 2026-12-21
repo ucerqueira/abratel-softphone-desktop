@@ -41,6 +41,19 @@ WriteRegStr HKCR "callto" "" "URL:callto Protocol"
 WriteRegStr HKCR "callto" "URL Protocol" ""
 
 
+# Abratel 65: activation link "abratelphone-config:<https URL>". Registered the classic way (the command right under
+# the scheme), so a click in the browser opens Abratel Phone without the user having to choose a default app. The
+# Linphone app owns "linphone-config:", which is not claimed here: both apps can be installed side by side.
+WriteRegStr HKCR "abratelphone-config" "" "URL:Abratel Phone"
+WriteRegStr HKCR "abratelphone-config" "URL Protocol" ""
+WriteRegStr HKCR "abratelphone-config\DefaultIcon" "" "$\"$INSTDIR\bin\@EXECUTABLE_NAME@.exe$\",0"
+WriteRegStr HKCR "abratelphone-config\shell\open\command" "" "$\"$INSTDIR\bin\@EXECUTABLE_NAME@.exe$\" $\"%1$\""
+WriteRegStr HKCU "Software\Classes\abratelphone-config" "" "URL:Abratel Phone"
+WriteRegStr HKCU "Software\Classes\abratelphone-config" "URL Protocol" ""
+WriteRegStr HKCU "Software\Classes\abratelphone-config\DefaultIcon" "" "$\"$INSTDIR\bin\@EXECUTABLE_NAME@.exe$\",0"
+WriteRegStr HKCU "Software\Classes\abratelphone-config\shell\open\command" "" "$\"$INSTDIR\bin\@EXECUTABLE_NAME@.exe$\" $\"%1$\""
+
+
 # Application protocol handlers
 
 ## SIP

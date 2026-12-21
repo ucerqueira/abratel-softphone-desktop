@@ -413,6 +413,31 @@ QString CliModel::Command::getFunctionSyntax() const {
 //--------------------------------------------------------------------
 
 void CliModel::executeCommand(QString command) { //, CommandFormat *format) {
+	// Abratel 65: our own scheme for the activation link, "abratelphone-config:<https URL>" (the Linphone app owns
+	// "linphone-config:", both can be installed). Same as --fetch-config=<URL> or pasting the link on the activation
+	// screen. Only https links of the Abratel portal are followed.
+	static const QString abratelScheme = QStringLiteral("abratelphone-config:");
+	if (command.startsWith(abratelScheme, Qt::CaseInsensitive)) {
+		QString link = command.mid(abratelScheme.size()).trimmed();
+		if (link.startsWith("//")) link = link.mid(2);
+		link = QUrl::fromPercentEncoding(link.toUtf8()).trimmed();
+		while (link.endsWith('/'))
+			link.chop(1);
+		if (!link.contains("://")) link = "https://" + link;
+		QUrl url(link);
+		const QString host = url.host().toLower();
+		lInfo() << log().arg("Abratel: activation link received (%1)").arg(host);
+		QHash<QString, QString> dummy;
+		mCommands["show"].execute(dummy, this);
+		if (url.scheme().toLower() != "https" || !(host == "abratel.com.br" || host.endsWith(".abratel.com.br"))) {
+			lWarning() << log().arg("Abratel: activation link refused (only https://*.abratel.com.br): %1").arg(link);
+			return;
+		}
+		QHash<QString, QString> arg;
+		arg["fetch-config"] = url.toString();
+		addProcess(ProcessCommand(mCommands["fetch-config"], arg, 5, this));
+		return;
+	}
 	// Detect if command is a CLI by testing commands
 	QString functionName = parseFunctionName(command, false);
 
