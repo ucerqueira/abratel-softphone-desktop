@@ -97,11 +97,9 @@ std::shared_ptr<linphone::CallParams> CallModel::createAcceptParams(const std::s
                                                                     bool withVideo) {
 	auto core = CoreModel::getInstance()->getCore();
 	auto params = core->createCallParams(call);
-	params->setRecordFile(
-	    Paths::getCapturesDirPath()
-	        .append(Utils::generateSavedFilename(QString::fromStdString(call->getToAddress()->getUsername()), ""))
-	        .append(".mkv")
-	        .toStdString());
+	// Abratel 65: WAV (played inside the app), named after the other side: dd-mm-aaaa_HHhMM_<numero>.wav
+	params->setRecordFile(Utils::appStringToCoreString(Utils::abratelRecordFile(
+	    Utils::coreStringToAppString(call->getRemoteAddress() ? call->getRemoteAddress()->getUsername() : ""))));
 	// Answer with local call address.
 	auto localAddress = call->getCallLog()->getLocalAddress();
 	for (auto account : core->getAccountList()) {

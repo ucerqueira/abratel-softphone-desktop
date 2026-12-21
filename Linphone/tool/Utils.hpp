@@ -218,6 +218,17 @@ public:
 	Q_INVOKABLE static QVariantMap abratelSupportData(bool withFiles);
 	// [abratel] <name> of the config (1 / 0), read once from the file; for the pieces that can be turned off
 	Q_INVOKABLE static bool abratelFlag(const QString &name, bool defaultValue);
+	// Abratel 65: "Sobre" (version 65, Linphone base, SDK, Qt, build date and commit)
+	Q_INVOKABLE static QVariantMap abratelAboutInfo();
+	// Abratel 65: file of a call recording: <captures>/dd-mm-aaaa_HHhMM_<destino>.wav (never an existing name)
+	static QString abratelRecordFile(const QString &destination);
+	// Abratel 65: last outgoing calls (support form) and the accounts of the app, read in the SDK thread
+	Q_INVOKABLE static QVariantList abratelLastDialed(int max);
+	Q_INVOKABLE static QVariantList abratelAccountsInfo();
+	// Abratel 65: the account of the activation was removed: its support key and contacts URL go too
+	Q_INVOKABLE static void abratelForgetActivation();
+	// Abratel 65: removes one recording (file of the captures folder only)
+	Q_INVOKABLE static bool abratelDeleteRecording(const QString &path);
 	Q_INVOKABLE static void openNativeDialog(QString currentFolder = QString());
 
 	static QList<QSharedPointer<DownloadablePayloadTypeCore>> getDownloadableVideoPayloadTypes();

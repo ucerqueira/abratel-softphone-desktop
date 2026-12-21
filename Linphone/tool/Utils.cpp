@@ -42,6 +42,9 @@
 #include "model/tool/ToolModel.hpp"
 #include "tool/native/DesktopTools.hpp"
 #include "tool/providers/AvatarProvider.hpp"
+#include "model/core/CoreModel.hpp"
+#include "model/setting/SettingsModel.hpp"
+#include "abratel_build.h"
 
 #include <limits.h>
 #include <signal.h>
@@ -65,6 +68,7 @@
 #include <QQuickWindow>
 #include <QRandomGenerator>
 #include <QRegularExpression>
+#include <QSet>
 #include <QStandardPaths>
 #include <QSvgRenderer>
 #include <QTimer>
@@ -696,14 +700,36 @@ QString Utils::getCaptureDirpaths() {
 // Abratel
 // ---------------------------------------------------------------------------------------------------------------------
 
-// Recordings of the calls (folder of the captures), newest first
+// Recordings of the calls (folder of the captures), newest first. Each one has a title "dd/mm/aaaa HH:MM — destino"
+// read from the name: 65 and later "dd-mm-aaaa_HHhMM_<destino>.wav" (" (2)" when there were two in the same minute);
+// before 65 "aaaa-mm-dd_hh-mm-ss_<destino>_.mkv"; any other name: the date of the file and the name.
 QVariantList Utils::abratelRecordings() {
 	QVariantList out;
 	QDir dir(Paths::getCapturesDirPath());
-	const auto files = dir.entryInfoList({"*.mkv", "*.wav", "*.smff", "*.mka", "*.ogg"}, QDir::Files, QDir::Time);
+	const auto files = dir.entryInfoList({"*.wav", "*.mkv", "*.mka", "*.ogg"}, QDir::Files, QDir::Time);
+	static QRegularExpression current("^(\\d\\d)-(\\d\\d)-(\\d{4})_(\\d\\d)h(\\d\\d)_(.*?)(?: \\(\\d+\\))?\\.[A-Za-z0-9]+$");
+	static QRegularExpression old("^(\\d{4})-(\\d\\d)-(\\d\\d)_(\\d\\d)-(\\d\\d)-\\d\\d_([^_]*)_.*$");
 	for (const auto &f : files) {
+		if (f.size() <= 44) continue; // empty recording (only the WAV header): the call was not recorded
 		QVariantMap m;
+		QString destination, when;
+		auto c = current.match(f.fileName());
+		auto o = old.match(f.fileName());
+		if (c.hasMatch()) {
+			when = QStringLiteral("%1/%2/%3 %4:%5").arg(c.captured(1), c.captured(2), c.captured(3), c.captured(4), c.captured(5));
+			destination = c.captured(6);
+		} else if (o.hasMatch()) {
+			when = QStringLiteral("%1/%2/%3 %4:%5").arg(o.captured(3), o.captured(2), o.captured(1), o.captured(4), o.captured(5));
+			destination = o.captured(6);
+		} else {
+			when = f.lastModified().toString("dd/MM/yyyy HH:mm");
+			destination = f.completeBaseName();
+		}
 		m["name"] = f.fileName();
+		m["title"] = destination.isEmpty() ? when : when + QStringLiteral(" \u2014 ") + destination;
+		m["when"] = when;
+		m["destination"] = destination;
+		m["old"] = !f.fileName().endsWith(".wav", Qt::CaseInsensitive);
 		m["path"] = QDir::toNativeSeparators(f.absoluteFilePath());
 		m["url"] = QUrl::fromLocalFile(f.absoluteFilePath());
 		m["size"] = f.size();
@@ -711,6 +737,113 @@ QVariantList Utils::abratelRecordings() {
 		out << m;
 	}
 	return out;
+}
+
+bool Utils::abratelDeleteRecording(const QString &path) {
+	QFileInfo f(path);
+	if (!f.exists() || f.absoluteDir().canonicalPath() != QDir(Paths::getCapturesDirPath()).canonicalPath()) return false;
+	return QFile::remove(f.absoluteFilePath());
+}
+
+QString Utils::abratelRecordFile(const QString &destination) {
+	// names already handed out in this run (the file only exists once the recording starts)
+	static QSet<QString> given;
+	QString dest = destination;
+	dest.replace('*', '_');
+	static QRegularExpression illegal("[<>:\"/\\\\|?\\x00-\\x1f]");
+	dest.remove(illegal);
+	dest = dest.trimmed().left(40);
+	if (dest.isEmpty()) dest = QStringLiteral("chamada");
+	const QString dir = Paths::getCapturesDirPath();
+	const QString base = QDateTime::currentDateTime().toString("dd-MM-yyyy_HH'h'mm") + "_" + dest;
+	QString path = dir + base + ".wav";
+	for (int i = 2; (QFileInfo::exists(path) || given.contains(path)) && i < 1000; ++i)
+		path = dir + base + QStringLiteral(" (%1).wav").arg(i);
+	given.insert(path);
+	return path;
+}
+
+QVariantMap Utils::abratelAboutInfo() {
+	QVariantMap m;
+	m["version"] = QStringLiteral(ABRATEL_VERSION);
+	m["base"] = QStringLiteral(ABRATEL_BASE_VERSION);
+	m["date"] = QStringLiteral(ABRATEL_BUILD_DATE);
+	m["commit"] = QStringLiteral(ABRATEL_GIT_COMMIT);
+#ifdef LINPHONESDK_VERSION
+	m["sdk"] = QStringLiteral(LINPHONESDK_VERSION);
+#else
+	m["sdk"] = QString();
+#endif
+	m["qt"] = QString::fromLatin1(qVersion());
+	m["os"] = QSysInfo::prettyProductName();
+	return m;
+}
+
+QVariantList Utils::abratelLastDialed(int max) {
+	QVariantList out;
+	App::postModelBlock([&out, max]() {
+		auto core = CoreModel::getInstance()->getCore();
+		if (!core) return;
+		for (const auto &log : core->getCallLogs()) { // newest first
+			if (out.size() >= max) break;
+			if (log->getDir() != linphone::Call::Dir::Outgoing) continue;
+			QVariantMap m;
+			auto remote = log->getRemoteAddress();
+			m["numero"] = remote ? Utils::coreStringToAppString(remote->getUsername()) : QString();
+			m["quando"] = QDateTime::fromSecsSinceEpoch(log->getStartDate()).toUTC().toString(Qt::ISODate);
+			m["duracao"] = log->getDuration();
+			QString status;
+			switch (log->getStatus()) {
+				case linphone::Call::Status::Success: status = "atendida"; break;
+				case linphone::Call::Status::Aborted: status = "cancelada"; break;
+				case linphone::Call::Status::Missed: status = "nao_atendida"; break;
+				case linphone::Call::Status::Declined: status = "recusada"; break;
+				case linphone::Call::Status::EarlyAborted: status = "cancelada_cedo"; break;
+				case linphone::Call::Status::AcceptedElsewhere: status = "atendida_em_outro"; break;
+				case linphone::Call::Status::DeclinedElsewhere: status = "recusada_em_outro"; break;
+				default: status = "outro"; break;
+			}
+			auto error = log->getErrorInfo();
+			if (error && error->getProtocolCode() >= 300) status += QStringLiteral(" (%1)").arg(error->getProtocolCode());
+			m["status"] = status;
+			out << m;
+		}
+	});
+	return out;
+}
+
+QVariantList Utils::abratelAccountsInfo() {
+	QVariantList out;
+	App::postModelBlock([&out]() {
+		auto core = CoreModel::getInstance()->getCore();
+		if (!core) return;
+		for (const auto &account : core->getAccountList()) {
+			auto params = account->getParams();
+			auto identity = params ? params->getIdentityAddress() : nullptr;
+			QVariantMap m;
+			m["identidade"] = identity ? Utils::coreStringToAppString(identity->asStringUriOnly()) : QString();
+			m["nome"] = identity ? Utils::coreStringToAppString(identity->getDisplayName()) : QString();
+			m["usuario"] = identity ? Utils::coreStringToAppString(identity->getUsername()) : QString();
+			m["dominio"] = identity ? Utils::coreStringToAppString(identity->getDomain()) : QString();
+			m["registrado"] = account->getState() == linphone::RegistrationState::Ok;
+			out << m;
+		}
+	});
+	return out;
+}
+
+void Utils::abratelForgetActivation() {
+	App::postModelAsync([]() {
+		auto core = CoreModel::getInstance()->getCore();
+		if (!core) return;
+		auto config = core->getConfig();
+		config->cleanEntry("abratel", "suporte_chave");
+		config->cleanEntry("abratel", "suporte_url");
+		config->cleanEntry("abratel", "chave_invalida");
+		config->sync();
+		SettingsModel::getInstance()->setAbratelContactsUrl("");
+		lInfo() << "Abratel: activation removed with its account (support key and contacts URL)";
+	});
 }
 
 QString Utils::abratelReadTextFile(const QUrl &url) {
@@ -723,42 +856,6 @@ bool Utils::abratelWriteTextFile(const QUrl &url, const QString &text) {
 	QFile file(url.isLocalFile() ? url.toLocalFile() : url.toString());
 	if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) return false;
 	return file.write(text.toUtf8()) >= 0;
-}
-
-static quint32 abratelCrc32(const QByteArray &data) {
-	static quint32 table[256];
-	static bool ready = false;
-	if (!ready) {
-		for (quint32 i = 0; i < 256; ++i) {
-			quint32 c = i;
-			for (int k = 0; k < 8; ++k)
-				c = (c & 1) ? 0xEDB88320u ^ (c >> 1) : c >> 1;
-			table[i] = c;
-		}
-		ready = true;
-	}
-	quint32 crc = 0xFFFFFFFFu;
-	for (unsigned char b : data)
-		crc = table[(crc ^ b) & 0xFF] ^ (crc >> 8);
-	return crc ^ 0xFFFFFFFFu;
-}
-
-// gzip file of the data (qCompress gives zlib: 4 bytes of size + 2 of header + deflate + 4 of adler32)
-static QByteArray abratelGzip(const QByteArray &data) {
-	QByteArray z = qCompress(data, 9);
-	if (z.size() < 10) return QByteArray();
-	QByteArray deflate = z.mid(6, z.size() - 10);
-	QByteArray out;
-	const char header[10] = {'\x1f', '\x8b', 8, 0, 0, 0, 0, 0, 0, '\x0b'};
-	out.append(header, 10);
-	out.append(deflate);
-	quint32 crc = abratelCrc32(data);
-	quint32 size = quint32(data.size());
-	for (int i = 0; i < 4; ++i)
-		out.append(char((crc >> (8 * i)) & 0xFF));
-	for (int i = 0; i < 4; ++i)
-		out.append(char((size >> (8 * i)) & 0xFF));
-	return out;
 }
 
 // The configuration without secrets: passwords, ha1, tokens, keys; URLs only up to the host
@@ -846,17 +943,11 @@ QVariantMap Utils::abratelSupportData(bool withFiles) {
 		logs.append("\n===== " + f.fileName().toUtf8() + " =====\n");
 		logs.append(lf.readAll());
 	}
-	if (logs.size() > 8 * 1024 * 1024) logs = logs.right(8 * 1024 * 1024);
-	QByteArray gz;
-	qsizetype take = logs.size();
-	while (take > 0) {
-		gz = abratelGzip(logs.right(take));
-		if (gz.size() <= 1400 * 1024) break;
-		take /= 2;
-	}
-	out["logName"] = "log.gz";
-	out["log"] = QString::fromLatin1(gz.toBase64());
-	out["logBytes"] = qlonglong(take);
+	// 65: plain text "app.log" (POST /app/suporte), the last 1 MB of the logs
+	if (logs.size() > 1024 * 1024) logs = logs.right(1024 * 1024);
+	out["logName"] = "app.log";
+	out["log"] = QString::fromLatin1(logs.toBase64());
+	out["logBytes"] = qlonglong(logs.size());
 	return out;
 }
 

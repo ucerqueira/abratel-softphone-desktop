@@ -360,11 +360,9 @@ bool ToolModel::createCall(const QString &sipAddress,
 	params->setMediaEncryption(mediaEncryption);
 	if (Utils::coreStringToAppString(params->getRecordFile()).isEmpty()) {
 
-		params->setRecordFile(
-		    Paths::getCapturesDirPath()
-		        .append(Utils::generateSavedFilename(QString::fromStdString(address->getUsername()), ""))
-		        .append(".mkv")
-		        .toStdString());
+		// Abratel 65: WAV (played inside the app): dd-mm-aaaa_HHhMM_<destino>.wav
+		params->setRecordFile(Utils::appStringToCoreString(
+		    Utils::abratelRecordFile(Utils::coreStringToAppString(address->getUsername()))));
 	}
 
 	QHashIterator<QString, QString> iterator(headers);
