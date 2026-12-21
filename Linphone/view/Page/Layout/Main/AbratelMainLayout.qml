@@ -984,6 +984,13 @@ Item {
 		if (event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))
 			return
 		var t = event.text
+		// 65: Esc closes the panel that covers the tabs (Contas, Atalhos, Sobre, Suporte)
+		if (event.key === Qt.Key_Escape && panelOpen && !callPanel.visible) {
+			closePanels()
+			grabFocus()
+			event.accepted = true
+			return
+		}
 		if (callPanel.visible) {
 			if (t.length !== 1 || "0123456789*#+".indexOf(t) < 0)
 				return
@@ -1034,8 +1041,11 @@ Item {
 	//     idle screen (a new shortcut, the first start), only for the duration of the call when it is the call card
 	//     that does not fit - the user's height comes back when the call ends. ---
 	readonly property int idleHeight: Math.max(440, 8 + 36 + line + 30 + line + dialColumn.implicitHeight + pad + 24)
-	readonly property int wantedHeight: Math.max(idleHeight,
-												 inCall ? Math.min(760, 30 + Math.ceil(callsView.contentHeight) + 2 * pad + 24) : 0)
+	// (65: never taller than the screen: the window used to stay taller than the screen after some calls, with the
+	//  status line and the buttons of the panels out of reach)
+	readonly property int screenRoom: Math.max(440, (Screen.desktopAvailableHeight > 0 ? Screen.desktopAvailableHeight : 1000) - 48)
+	readonly property int wantedHeight: Math.min(screenRoom, Math.max(idleHeight,
+												 inCall ? Math.min(760, 30 + Math.ceil(callsView.contentHeight) + 2 * pad + 24) : 0))
 	function applyHeight() {
 		var w = mainItem.Window.window
 		if (!w)
@@ -1049,10 +1059,13 @@ Item {
 			return
 		}
 		if (w.height < wantedHeight) {
-			if (inCall && w.heightBeforeCall === 0 && w.height >= idleHeight)
-				w.heightBeforeCall = w.height
+			// (65: always remembered, also when the window was smaller than the idle screen: it used to stay tall)
+			if (inCall && w.heightBeforeCall === 0)
+				w.heightBeforeCall = Math.max(idleHeight, Math.min(w.height, screenRoom))
 			w.height = wantedHeight
 		}
+		if (!inCall && w.height > screenRoom)
+			w.height = Math.max(idleHeight, screenRoom)
 		w.minimumHeight = wantedHeight
 	}
 	onWantedHeightChanged: applyHeight()
@@ -3460,9 +3473,22 @@ Item {
 					visible = true
 				}
 				Keys.onEscapePressed: visible = false
+				FlatButton {
+					id: aboutClose
+					anchors.left: parent.left
+					anchors.right: parent.right
+					anchors.bottom: parent.bottom
+					anchors.margins: mainItem.pad
+					height: 28
+					label: qsTr("abratel_close")
+					onClicked: aboutPanel.visible = false
+				}
 				Flickable {
 					id: aboutFlick
-					anchors.fill: parent
+					anchors.left: parent.left
+					anchors.right: parent.right
+					anchors.top: parent.top
+					anchors.bottom: aboutClose.top
 					anchors.margins: mainItem.pad
 					contentWidth: width
 					contentHeight: aboutColumn.implicitHeight
@@ -3560,13 +3586,6 @@ Item {
 							color: mainItem.cMuted
 							font.pixelSize: 10
 							wrapMode: Text.WordWrap
-						}
-						FlatButton {
-							Layout.fillWidth: true
-							Layout.preferredHeight: 28
-							Layout.topMargin: 4
-							label: qsTr("abratel_close")
-							onClicked: aboutPanel.visible = false
 						}
 					}
 				}
@@ -3966,7 +3985,7 @@ Item {
 								}
 								GridLayout {
 									Layout.fillWidth: true
-									columns: 3
+									columns: 2
 									columnSpacing: 5
 									rowSpacing: 5
 									FlatButton {
@@ -4008,7 +4027,7 @@ Item {
 									Layout.fillWidth: true
 									iconSource: AppIcons.speaker
 									name: qsTr("abratel_volume_speaker")
-									gainValue: SettingsCpp.playbackGain
+									gainValue: SettingsCpp.playbackGain > 0 ? SettingsCpp.playbackGain : 1
 									onMoved: (value) => SettingsCpp.lSetPlaybackGain(value)
 								}
 							}
@@ -4913,19 +4932,24 @@ Item {
 				SettingsCpp.save()
 			page = ""
 		}
-		// 65: Esc closes the Settings window (an open list of the page takes the Esc first and only closes itself)
-		Shortcut {
-			sequence: "Esc"
-			context: Qt.WindowShortcut
-			enabled: auxWindow.visible
-			onActivated: {
+		// 65: Esc closes the Settings window. Through the key chain of the page (not a window shortcut): an open list of
+		// the page (DTMF, devices) lives in the overlay and takes its Esc to close itself only.
+		FocusScope {
+			id: auxScope
+			anchors.fill: parent
+			focus: true
+			Keys.onEscapePressed: (event) => {
 				console.info("[Abratel] configurações: fechadas pelo Esc")
+				event.accepted = true
 				auxWindow.close()
 			}
 		}
+		onVisibleChanged: if (visible) auxScope.forceActiveFocus()
 		Loader {
+			parent: auxScope
 			anchors.fill: parent
 			anchors.topMargin: 12
+			focus: true
 			active: auxWindow.page.length > 0
 			sourceComponent: auxWindow.page === "help" ? helpComponent : settingsComponent
 		}

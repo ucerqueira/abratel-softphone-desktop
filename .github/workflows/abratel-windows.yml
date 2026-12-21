@@ -514,6 +514,8 @@ jobs:
               Check ([bool]$sobreV -and [bool]$sobreB -and [bool](UiaHas $p 'Compilado em *') -and [bool](UiaFind $p 'Código-fonte' 'Button')) "sobre: versao 65, base Linphone/SDK, data do build e codigo-fonte ($sobreV | $sobreB)"
               Btn $p 'Fechar' 0 0 | Out-Null; Start-Sleep 2
               [W]::SetForegroundWindow($h) | Out-Null; Start-Sleep 1
+              if (UiaHas $p 'Abratel Phone 65') { [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1 }
+              Check (-not (UiaHas $p 'Abratel Phone 65')) "sobre: Fechar volta para a tela Discar"
               # LETRAS no campo de discar: procura os contatos pelo nome
               # (a Ana foi ocultada no passo 4e e contatos ocultos ficam fora da busca: procura-se o Bruno, 929)
               [System.Windows.Forms.SendKeys]::SendWait('bru'); Start-Sleep 2; Shot '6b-busca-por-nome-bru' $p
@@ -718,10 +720,10 @@ jobs:
               Tab 'Discar' 0.125; Start-Sleep 3; Shot '21b4-contas-aberto-clique-em-discar' $p
               Click $xGear $yGear; Start-Sleep 3
               Click ($r.L + [int]($w * 0.6)) ($top + 44 + 100); Start-Sleep 3
-              Click ($r.L + [int]($w * 0.27)) $yBtn; Start-Sleep 2; Shot '21c-conta-nova-formulario' $p
+              Btn $p 'Adicionar conta' ($r.L + [int]($w * 0.27)) $yBtn | Out-Null; Start-Sleep 2; Shot '21c-conta-nova-formulario' $p
               Check ([bool](UiaHas $p 'Link de ativação') -and -not (UiaHas $p 'Servidor (domínio)') -and -not (UiaHas $p 'Senha')) "contas: Adicionar conta so aceita o link de ativacao da Abratel (sem formulario SIP)"
-              Click ($r.L + [int]($w * 0.73)) $yBtn; Start-Sleep 1
-              Click ($r.L + [int]($w * 0.73)) $yBtn; Start-Sleep 2
+              Btn $p 'Cancelar' ($r.L + [int]($w * 0.73)) $yBtn | Out-Null; Start-Sleep 1
+              Btn $p 'Fechar' ($r.L + [int]($w * 0.73)) $yBtn | Out-Null; Start-Sleep 2
               Click ($r.L + [int]($w * 0.5)) ($r.B - 8 - 12); Start-Sleep 2; Shot '21d-troca-de-conta' $p
               [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1
               # GRAVACOES (menu): a gravacao feita no teste da chamada aparece na lista
