@@ -3539,54 +3539,6 @@ Item {
 							font.pixelSize: 11
 							wrapMode: Text.WordWrap
 						}
-						Rectangle {
-							Layout.fillWidth: true
-							Layout.preferredHeight: 1
-							Layout.topMargin: 4
-							color: mainItem.cLine
-						}
-						Text {
-							objectName: "aboutBase"
-							Layout.fillWidth: true
-							//: "Baseado no Linphone %1 (SDK %2, Qt %3), da Belledonne Communications."
-							text: qsTr("abratel_about_base").arg(aboutPanel.info.base || "—").arg(aboutPanel.info.sdk || "—").arg(aboutPanel.info.qt || "—")
-							Accessible.name: text
-							color: mainItem.cText
-							font.pixelSize: 11
-							wrapMode: Text.WordWrap
-						}
-						Text {
-							Layout.fillWidth: true
-							//: "Licença: GNU GPL versão 3. Este programa é software livre: você pode redistribuí-lo e modificá-lo nos termos da licença; o código-fonte está disponível."
-							text: qsTr("abratel_about_licence")
-							Accessible.name: text
-							color: mainItem.cText
-							font.pixelSize: 11
-							wrapMode: Text.WordWrap
-						}
-						FlatButton {
-							Layout.fillWidth: true
-							Layout.preferredHeight: 28
-							//: "Ver a licença (GPLv3)"
-							label: qsTr("abratel_about_licence_button")
-							labelSize: 11
-							onClicked: Qt.openUrlExternally("https://www.gnu.org/licenses/gpl-3.0.html")
-						}
-						FlatButton {
-							Layout.fillWidth: true
-							Layout.preferredHeight: 28
-							//: "Código-fonte"
-							label: qsTr("abratel_about_source")
-							labelSize: 11
-							onClicked: Qt.openUrlExternally(mainItem.sourceLink)
-						}
-						Text {
-							Layout.fillWidth: true
-							text: "© Abratel · " + (aboutPanel.info.os || "")
-							color: mainItem.cMuted
-							font.pixelSize: 10
-							wrapMode: Text.WordWrap
-						}
 					}
 				}
 			}
