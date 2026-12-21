@@ -748,6 +748,13 @@ jobs:
               Click $xGear $yGear; Start-Sleep 3
               Click ($r.L + [int]($w * 0.6)) ($top + 44 + 20); Start-Sleep 8; Shot '22-configuracoes' $null
               DtmfShots $p '22b'
+              # (65: o Esc do DtmfShots fecha as Configuracoes quando a lista nao chegou a abrir: abre de novo)
+              if (-not (UiaHas $p 'Manter a janela sempre por cima*')) {
+                "configuracoes: fechadas pelo Esc do teste da lista DTMF; abrindo de novo"
+                [W]::SetForegroundWindow($h) | Out-Null; Start-Sleep 1
+                Click $xGear $yGear; Start-Sleep 3
+                Click ($r.L + [int]($w * 0.6)) ($top + 44 + 20); Start-Sleep 8
+              }
               Check ([bool](UiaHas $p 'Manter a janela sempre por cima*') -and [bool](UiaHas $p 'Janela')) "configuracoes: secao Janela com 'Manter a janela sempre por cima dos outros programas'"
               Check ([bool](UiaHas $p 'Som das teclas*') -and [bool](UiaHas $p 'Aceitar chamada em espera*') -and [bool](UiaHas $p 'Gravar todas as chamadas automaticamente*')) "configuracoes: Som das teclas, Aceitar chamada em espera e Gravar todas as chamadas automaticamente"
               # liga/desliga a chave "Manter a janela sempre visivel" pela acessibilidade (UI Automation) e confere a janela
