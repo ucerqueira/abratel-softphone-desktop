@@ -8312,7 +8312,7 @@ Failed to create 1-1 conversation with %1 !</extracomment>
     </message>
     <message>
         <source>abratel_resend_no_key</source>
-        <translation>Esta ativação não tem a chave do suporte: renove a ativação pelo portal.</translation>
+        <translation>Esta ativação não tem a chave do suporte: ative este aparelho novamente pelo portal.</translation>
     </message>
     <message>
         <source>abratel_resend_sent</source>
@@ -8384,7 +8384,7 @@ Ida e volta: %7 ms</translation>
     </message>
     <message>
         <source>abratel_contacts_not_configured_hint</source>
-        <translation>Renove a ativação deste ramal no portal (entre com usuário, senha e o código de verificação).</translation>
+        <translation>Para ativar este aparelho novamente, entre no portal (usuário, senha e código de verificação) e abra Ramais › Mais opções › Onde usar.</translation>
     </message>
     <message>
         <source>abratel_dial_no_contact_found</source>
@@ -8420,7 +8420,7 @@ Ida e volta: %7 ms</translation>
     </message>
     <message>
         <source>abratel_reconnect_tooltip</source>
-        <translation>Reconectar o ramal (registrar de novo)</translation>
+        <translation>Reconectar o ramal (registrar novamente)</translation>
     </message>
     <message>
         <source>abratel_reconnected</source>
@@ -8432,7 +8432,7 @@ Ida e volta: %7 ms</translation>
     </message>
     <message>
         <source>abratel_recording_play</source>
-        <translation>Ouvir</translation>
+        <translation>Tocar</translation>
     </message>
     <message>
         <source>abratel_recordings_empty</source>
@@ -8444,11 +8444,11 @@ Ida e volta: %7 ms</translation>
     </message>
     <message>
         <source>abratel_support_bad_key</source>
-        <translation>A chave do suporte não foi aceita. Renove a ativação no portal.</translation>
+        <translation>Este aparelho precisa ser ativado novamente pelo portal.</translation>
     </message>
     <message>
         <source>abratel_support_failed</source>
-        <translation>Não foi possível enviar (%1). Tente de novo.</translation>
+        <translation>Não foi possível enviar (%1). Tente novamente.</translation>
     </message>
     <message>
         <source>abratel_support_message</source>
@@ -8460,11 +8460,11 @@ Ida e volta: %7 ms</translation>
     </message>
     <message>
         <source>abratel_support_name</source>
-        <translation>Seu nome (opcional)</translation>
+        <translation>Seu nome *</translation>
     </message>
     <message>
         <source>abratel_support_no_key</source>
-        <translation>Esta ativação não tem a chave do suporte. Renove a ativação no portal e tente de novo.</translation>
+        <translation>Esta ativação não tem a chave do suporte. Ative este aparelho novamente pelo portal e tente outra vez.</translation>
     </message>
     <message>
         <source>abratel_support_no_network</source>
@@ -8540,7 +8540,7 @@ Ida e volta: %7 ms</translation>
     </message>
     <message>
         <source>abratel_call_record_saved</source>
-        <translation>Gravação salva na pasta das gravações</translation>
+        <translation>Gravação salva: veja na aba Gravações</translation>
     </message>
     <message>
         <source>abratel_transfer_give_up</source>
@@ -8704,7 +8704,7 @@ Ida e volta: %7 ms</translation>
     </message>
     <message>
         <source>abratel_contact_unhide</source>
-        <translation>Mostrar de novo</translation>
+        <translation>Mostrar novamente</translation>
     </message>
     <message>
         <source>abratel_contact_hide</source>
@@ -8816,7 +8816,7 @@ Ida e volta: %7 ms</translation>
     </message>
     <message>
         <source>abratel_account_remove</source>
-        <translation>Remover</translation>
+        <translation>Remover conta</translation>
     </message>
     <message>
         <source>abratel_account_missing</source>
@@ -8933,6 +8933,134 @@ Ida e volta: %7 ms</translation>
     <message>
         <source>abratel_volume_speaker</source>
         <translation>Volume do alto-falante</translation>
+    </message>
+    <message>
+        <source>abratel_about_base</source>
+        <translation>Baseado no Linphone %1 (SDK %2, Qt %3), da Belledonne Communications.</translation>
+    </message>
+    <message>
+        <source>abratel_about_built</source>
+        <translation>Compilado em %1</translation>
+    </message>
+    <message>
+        <source>abratel_about_commit</source>
+        <translation>commit %1</translation>
+    </message>
+    <message>
+        <source>abratel_about_licence</source>
+        <translation>Licença: GNU GPL versão 3. Este programa é software livre: você pode redistribuí-lo e modificá-lo nos termos dessa licença, e o código-fonte desta versão está disponível.</translation>
+    </message>
+    <message>
+        <source>abratel_about_licence_button</source>
+        <translation>Ver a licença (GPLv3)</translation>
+    </message>
+    <message>
+        <source>abratel_about_source</source>
+        <translation>Código-fonte</translation>
+    </message>
+    <message>
+        <source>abratel_account_add_hint</source>
+        <translation>Cole aqui o link de ativação que chegou por e-mail. Para gerar um novo, entre no portal e abra Ramais › Mais opções › Onde usar.</translation>
+    </message>
+    <message>
+        <source>abratel_account_click_to_rename</source>
+        <translation>%1 (clique para mudar o nome)</translation>
+    </message>
+    <message>
+        <source>abratel_account_remove_confirm</source>
+        <translation>Remover</translation>
+    </message>
+    <message>
+        <source>abratel_account_remove_question</source>
+        <translation>Remover a conta &quot;%1&quot; deste computador? Para usá-la novamente será preciso ativar este aparelho pelo portal.</translation>
+    </message>
+    <message>
+        <source>abratel_account_remove_title</source>
+        <translation>Remover conta</translation>
+    </message>
+    <message>
+        <source>abratel_account_removed</source>
+        <translation>Conta removida</translation>
+    </message>
+    <message>
+        <source>abratel_account_rename_hint</source>
+        <translation>Nome que aparece neste computador (na linha de baixo e em Contas). Não muda nada no ramal.</translation>
+    </message>
+    <message>
+        <source>abratel_account_rename_title</source>
+        <translation>Nome da conta</translation>
+    </message>
+    <message>
+        <source>abratel_activate</source>
+        <translation>Ativar</translation>
+    </message>
+    <message>
+        <source>abratel_activation_link</source>
+        <translation>Link de ativação</translation>
+    </message>
+    <message>
+        <source>abratel_activation_not_abratel</source>
+        <translation>Este não é um link de ativação da Abratel</translation>
+    </message>
+    <message>
+        <source>abratel_activation_paste</source>
+        <translation>Cole o link de ativação</translation>
+    </message>
+    <message>
+        <source>abratel_activation_working</source>
+        <translation>Ativando... o aplicativo reinicia sozinho.</translation>
+    </message>
+    <message>
+        <source>abratel_conference_on_hold</source>
+        <translation>Conferência em espera (os outros continuam conversando)</translation>
+    </message>
+    <message>
+        <source>abratel_conference_title</source>
+        <translation>Conferência · %1 participantes</translation>
+    </message>
+    <message>
+        <source>abratel_key_invalid</source>
+        <translation>Este aparelho precisa ser ativado novamente pelo portal.</translation>
+    </message>
+    <message>
+        <source>abratel_menu_about</source>
+        <translation>Sobre</translation>
+    </message>
+    <message>
+        <source>abratel_recording_cannot_play</source>
+        <translation>Não foi possível tocar esta gravação</translation>
+    </message>
+    <message>
+        <source>abratel_recording_pause</source>
+        <translation>Pausar</translation>
+    </message>
+    <message>
+        <source>abratel_recording_position</source>
+        <translation>Posição da gravação</translation>
+    </message>
+    <message>
+        <source>abratel_recording_speed</source>
+        <translation>Velocidade %1</translation>
+    </message>
+    <message>
+        <source>abratel_support_bad_email</source>
+        <translation>Informe um e-mail válido para a resposta</translation>
+    </message>
+    <message>
+        <source>abratel_support_email</source>
+        <translation>Seu e-mail (para a resposta) *</translation>
+    </message>
+    <message>
+        <source>abratel_support_missing_name</source>
+        <translation>Informe o seu nome</translation>
+    </message>
+    <message>
+        <source>abratel_support_technical_note</source>
+        <translation>* obrigatório. Enviaremos junto dados técnicos do aplicativo (configuração sem senhas e registros).</translation>
+    </message>
+    <message>
+        <source>abratel_tab_recordings</source>
+        <translation>Gravações</translation>
     </message>
 </context>
 </TS>

@@ -10,6 +10,35 @@ Group changes to describe their impact on the project, as follows:
     Fixed for any bug fixes.
     Security to invite users to upgrade in case of vulnerabilities.
 
+## [Abratel Phone 65] 2026-12-21
+
+Abratel build (white-label of Linphone Desktop 6.2.5). From now on the version is ONE integer shared with the Android
+app (65, 66...); the Linphone base version only appears in "Sobre".
+
+### Added
+- "Sobre" (menu): version 65, build date and commit, Linphone base / SDK / Qt versions, GPLv3 licence and source code link
+- "Gravações" tab next to "Histórico" with an in-app player: play / pause, seek bar, speed 1x / 1,5x / 2x / 2,5x
+  (Qt Multimedia); recordings are WAV named `dd-mm-aaaa_HHhMM_<destino>.wav`, listed as `dd/mm/aaaa HH:MM — <destino>`
+  (the .mkv of older versions are still listed and played)
+- Own activation link scheme `abratelphone-config:<https URL>` (installer registers it; single instance: a running app
+  receives the link); `linphone-config:` is no longer used, so Linphone and Abratel Phone can be installed together
+- Conference ("Juntar"): keypad (tones to every call), mute, hold and speaker volume during the conference; two calls
+  to the same number are told apart ("(1)", "(2)")
+- Contas: click an account to change the name shown on this computer; remove an account (with confirmation)
+- Suporte: name and e-mail are required; accounts, last 30 dialed numbers, config (without secrets) and app.log are sent
+
+### Changed
+- Windows file / product version 65.0.0.0, installer "Abratel Phone 65"
+- "Adicionar conta" only takes the Abratel activation link (no third-party SIP account form)
+- The "activate again" warning only appears when the server refused the key (contacts 404 / reenviar 403), with an
+  "Ativar" button; the server's `erro` text is shown; the UI never says "de novo" ("novamente")
+- "Abrir o portal" goes to https://www.abratel.com.br/area-do-cliente; portal path "Ramais › Mais opções › Onde usar"
+- Settings window closes with Esc
+
+### Fixed
+- Merging two calls to the same number dropped both calls (liblinphone treated the second call as the same device
+  reconnecting and terminated the first one; patched at build time by `.github/abratel-patch-sdk.py`)
+
 ## [6.2.5] 2026-11-24
 
 ### Added

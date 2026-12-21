@@ -9306,7 +9306,7 @@ Error in the chat</extracomment>
     </message>
     <message>
         <source>abratel_resend_no_key</source>
-        <translation>This activation has no support key: renew the activation in the portal.</translation>
+        <translation>This activation has no support key: activate this device again through the portal.</translation>
     </message>
     <message>
         <source>abratel_resend_sent</source>
@@ -9378,7 +9378,7 @@ Round trip: %7 ms</translation>
     </message>
     <message>
         <source>abratel_contacts_not_configured_hint</source>
-        <translation>Renew the activation of this extension in the portal (sign in with user, password and the verification code).</translation>
+        <translation>To activate this device again, sign in to the portal (user, password and verification code) and open Ramais › Mais opções › Onde usar.</translation>
     </message>
     <message>
         <source>abratel_dial_no_contact_found</source>
@@ -9438,11 +9438,11 @@ Round trip: %7 ms</translation>
     </message>
     <message>
         <source>abratel_support_bad_key</source>
-        <translation>The support key was not accepted. Renew the activation in the portal.</translation>
+        <translation>This device has to be activated again through the portal.</translation>
     </message>
     <message>
         <source>abratel_support_failed</source>
-        <translation>Could not send (%1). Try again.</translation>
+        <translation>Could not send (%1). Please try again.</translation>
     </message>
     <message>
         <source>abratel_support_message</source>
@@ -9454,11 +9454,11 @@ Round trip: %7 ms</translation>
     </message>
     <message>
         <source>abratel_support_name</source>
-        <translation>Your name (optional)</translation>
+        <translation>Your name *</translation>
     </message>
     <message>
         <source>abratel_support_no_key</source>
-        <translation>This activation has no support key. Renew the activation in the portal and try again.</translation>
+        <translation>This activation has no support key. Activate this device again through the portal and try again.</translation>
     </message>
     <message>
         <source>abratel_support_no_network</source>
@@ -9534,7 +9534,7 @@ Round trip: %7 ms</translation>
     </message>
     <message>
         <source>abratel_call_record_saved</source>
-        <translation>Recording saved in the recordings folder</translation>
+        <translation>Recording saved: see the Recordings tab</translation>
     </message>
     <message>
         <source>abratel_transfer_give_up</source>
@@ -9810,7 +9810,7 @@ Round trip: %7 ms</translation>
     </message>
     <message>
         <source>abratel_account_remove</source>
-        <translation>Remove</translation>
+        <translation>Remove account</translation>
     </message>
     <message>
         <source>abratel_account_missing</source>
@@ -9927,6 +9927,134 @@ Round trip: %7 ms</translation>
     <message>
         <source>abratel_volume_speaker</source>
         <translation>Speaker volume</translation>
+    </message>
+    <message>
+        <source>abratel_about_base</source>
+        <translation>Based on Linphone %1 (SDK %2, Qt %3), by Belledonne Communications.</translation>
+    </message>
+    <message>
+        <source>abratel_about_built</source>
+        <translation>Built on %1</translation>
+    </message>
+    <message>
+        <source>abratel_about_commit</source>
+        <translation>commit %1</translation>
+    </message>
+    <message>
+        <source>abratel_about_licence</source>
+        <translation>Licence: GNU GPL version 3. This program is free software: you can redistribute it and modify it under the terms of that licence, and the source code of this version is available.</translation>
+    </message>
+    <message>
+        <source>abratel_about_licence_button</source>
+        <translation>Read the licence (GPLv3)</translation>
+    </message>
+    <message>
+        <source>abratel_about_source</source>
+        <translation>Source code</translation>
+    </message>
+    <message>
+        <source>abratel_account_add_hint</source>
+        <translation>Paste here the activation link you received by e-mail. To get a new one, sign in to the portal and open Ramais › Mais opções › Onde usar.</translation>
+    </message>
+    <message>
+        <source>abratel_account_click_to_rename</source>
+        <translation>%1 (click to change the name)</translation>
+    </message>
+    <message>
+        <source>abratel_account_remove_confirm</source>
+        <translation>Remove</translation>
+    </message>
+    <message>
+        <source>abratel_account_remove_question</source>
+        <translation>Remove the account &quot;%1&quot; from this computer? To use it again this device will have to be activated through the portal.</translation>
+    </message>
+    <message>
+        <source>abratel_account_remove_title</source>
+        <translation>Remove account</translation>
+    </message>
+    <message>
+        <source>abratel_account_removed</source>
+        <translation>Account removed</translation>
+    </message>
+    <message>
+        <source>abratel_account_rename_hint</source>
+        <translation>Name shown on this computer (status line and Accounts). It does not change the extension.</translation>
+    </message>
+    <message>
+        <source>abratel_account_rename_title</source>
+        <translation>Account name</translation>
+    </message>
+    <message>
+        <source>abratel_activate</source>
+        <translation>Activate</translation>
+    </message>
+    <message>
+        <source>abratel_activation_link</source>
+        <translation>Activation link</translation>
+    </message>
+    <message>
+        <source>abratel_activation_not_abratel</source>
+        <translation>This is not an Abratel activation link</translation>
+    </message>
+    <message>
+        <source>abratel_activation_paste</source>
+        <translation>Paste the activation link</translation>
+    </message>
+    <message>
+        <source>abratel_activation_working</source>
+        <translation>Activating... the app restarts by itself.</translation>
+    </message>
+    <message>
+        <source>abratel_conference_on_hold</source>
+        <translation>Conference on hold (the others keep talking)</translation>
+    </message>
+    <message>
+        <source>abratel_conference_title</source>
+        <translation>Conference · %1 participants</translation>
+    </message>
+    <message>
+        <source>abratel_key_invalid</source>
+        <translation>This device has to be activated again through the portal.</translation>
+    </message>
+    <message>
+        <source>abratel_menu_about</source>
+        <translation>About</translation>
+    </message>
+    <message>
+        <source>abratel_recording_cannot_play</source>
+        <translation>Could not play this recording</translation>
+    </message>
+    <message>
+        <source>abratel_recording_pause</source>
+        <translation>Pause</translation>
+    </message>
+    <message>
+        <source>abratel_recording_position</source>
+        <translation>Position in the recording</translation>
+    </message>
+    <message>
+        <source>abratel_recording_speed</source>
+        <translation>Speed %1</translation>
+    </message>
+    <message>
+        <source>abratel_support_bad_email</source>
+        <translation>Enter a valid e-mail for the answer</translation>
+    </message>
+    <message>
+        <source>abratel_support_email</source>
+        <translation>Your e-mail (for the answer) *</translation>
+    </message>
+    <message>
+        <source>abratel_support_missing_name</source>
+        <translation>Enter your name</translation>
+    </message>
+    <message>
+        <source>abratel_support_technical_note</source>
+        <translation>* required. Technical data of the app (configuration without passwords and logs) is sent along.</translation>
+    </message>
+    <message>
+        <source>abratel_tab_recordings</source>
+        <translation>Recordings</translation>
     </message>
 </context>
 </TS>

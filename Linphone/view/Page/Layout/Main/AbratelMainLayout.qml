@@ -3,6 +3,7 @@ import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls.Basic as Control
 import QtQuick.Dialogs
+import QtMultimedia
 import Linphone
 import UtilsCpp
 import SettingsCpp
@@ -34,10 +35,10 @@ Item {
 	function closePanels() {
 		accountsPanel.visible = false
 		shortcutsPanel.visible = false
-		recordingsPanel.visible = false
+		aboutPanel.visible = false
 		supportPanel.visible = false
 	}
-	readonly property bool panelOpen: accountsPanel.visible || shortcutsPanel.visible || recordingsPanel.visible || supportPanel.visible
+	readonly property bool panelOpen: accountsPanel.visible || shortcutsPanel.visible || aboutPanel.visible || supportPanel.visible
 	// --- Calls in progress. While there is a call the user may look at Contatos / Histórico ("browsing"): the call card
 	//     is hidden, the Discar tab turns green with the time of the call, and Discar brings the card back. ---
 	readonly property bool inCall: callsView.count > 0
@@ -101,11 +102,63 @@ Item {
 		return (user || "").replace(/_(app|pc|cel)$/i, "")
 	}
 	property string extension: account && account.core ? ext(UtilsCpp.getUsername(account.core.identityAddress)) : ""
-	// client portal, at the activation of this extension (login with user / password + 2FA first). The extension is the
-	// account user without the device suffix ("928_app" -> "928")
-	readonly property string portalLink: "https://portal.abratel.com.br/cliente#ramais/"
-										 + encodeURIComponent((account && account.core ? UtilsCpp.getUsername(account.core.identityAddress) : "").replace(/_[^_]*$/, ""))
-										 + "/app-celular"
+	// client area of the site (rule of the user: clients never get the portal address directly); there, Ramais ›
+	// Mais opções › Onde usar gives a new activation of this extension
+	readonly property string portalLink: "https://www.abratel.com.br/area-do-cliente"
+	// source code of this version (GPLv3): served by the portal, like the one of the Android app
+	readonly property string sourceLink: "https://portal.abratel.com.br/app/abratel-phone-windows-codigo-fonte.tar.gz"
+	// texts that come from the server: never "de novo" on the screen ("novamente")
+	function fixText(t) {
+		return String(t || "").replace(/\bde novo\b/g, "novamente").replace(/\bDe novo\b/g, "Novamente")
+	}
+	// --- The activation key of this computer was refused by the server (contacts URL 404 / reenviar 403). Only then a
+	//     warning is shown (Contas, Contatos, Suporte), with "Ativar". Kept per key: a new activation clears it. ---
+	property string currentKey: String(UtilsCpp.abratelSupportData(false).chave || "")
+	readonly property bool keyInvalid: currentKey.length > 0 && recentStore.invalidKey === currentKey
+	function markKeyInvalid(invalid) {
+		currentKey = String(UtilsCpp.abratelSupportData(false).chave || "")
+		if (invalid && currentKey.length > 0) {
+			if (recentStore.invalidKey !== currentKey)
+				console.info("[Abratel] a chave de ativação foi recusada pelo servidor")
+			recentStore.invalidKey = currentKey
+		} else if (!invalid && recentStore.invalidKey.length > 0) {
+			recentStore.invalidKey = ""
+		}
+	}
+	// "Ativar": the activation (paste the link from the e-mail / portal) inside Contas
+	function openActivation() {
+		accountsPanel.open()
+		accountsPanel.startAdding()
+	}
+	// --- Local display names of the accounts (only on this computer): {identity: name} ---
+	function accountKey(acc) {
+		return acc && acc.core ? String(acc.core.identityAddress).toLowerCase().replace(/^.*<|>.*$/g, "") : ""
+	}
+	function customName(acc) {
+		var names = {}
+		try {
+			names = JSON.parse(recentStore.accountNames || "{}") || {}
+		} catch (e) {
+		}
+		var k = accountKey(acc)
+		return k.length > 0 && names[k] ? String(names[k]) : ""
+	}
+	function setCustomName(acc, name) {
+		var names = {}
+		try {
+			names = JSON.parse(recentStore.accountNames || "{}") || {}
+		} catch (e) {
+		}
+		var k = accountKey(acc)
+		if (k.length === 0)
+			return
+		name = String(name || "").trim()
+		if (name.length > 0)
+			names[k] = name.slice(0, 40)
+		else
+			delete names[k]
+		recentStore.accountNames = JSON.stringify(names)
+	}
 	property int regState: account && account.core ? account.core.registrationState : LinphoneEnums.RegistrationState.None
 	property bool registered: regState === LinphoneEnums.RegistrationState.Ok
 	property string regText: regState === LinphoneEnums.RegistrationState.Ok
@@ -176,9 +229,12 @@ Item {
 	property string resendResult: ""
 	property bool resendIsError: false
 	property bool resendOfferPortal: false
-	function requestNewConfig() {
+	// the box that asked (Contatos / Suporte / Contas): the result shows only there
+	property string resendContext: ""
+	function requestNewConfig(context) {
 		if (resendSending)
 			return
+		resendContext = context || ""
 		var d = UtilsCpp.abratelSupportData(false)
 		resendOfferPortal = false
 		if (!d.chave || String(d.chave).length === 0) {
@@ -207,11 +263,18 @@ Item {
 				//: "Enviamos a nova configuração para %1 (e-mail cadastrado da empresa). Abra o e-mail neste computador e siga as instruções."
 				mainItem.resendResult = qsTr("abratel_resend_sent").arg(String(r.email || ""))
 				mainItem.resendIsError = false
+				mainItem.markKeyInvalid(false)
 			} else {
 				mainItem.resendIsError = true
-				mainItem.resendResult = r && r.erro ? String(r.erro)
+				// 403: the server does not know this key (this computer has to be activated again)
+				var refused = xhr.status === 401 || xhr.status === 403
+				if (refused)
+					mainItem.markKeyInvalid(true)
+				mainItem.resendResult = r && r.erro ? mainItem.fixText(r.erro)
+										//: "Este aparelho precisa ser ativado novamente pelo portal."
+										: refused ? qsTr("abratel_key_invalid")
 										: qsTr("abratel_support_failed").arg(xhr.status > 0 ? "HTTP " + xhr.status : qsTr("abratel_support_no_network"))
-				mainItem.resendOfferPortal = xhr.status === 401 || xhr.status === 403
+				mainItem.resendOfferPortal = refused
 			}
 		}
 		xhr.open("POST", url)
@@ -239,6 +302,11 @@ Item {
 		property string serverContacts: ""   // last list downloaded from the company (abratel_contacts_url)
 		property string serverCompany: ""
 		property string manualAccounts: ""   // accounts added by hand: [{nome, usuario, servidor, porta, transporte}]
+		property string accountNames: ""     // 65: local display names of the accounts {identity: name}
+		property string invalidKey: ""       // 65: activation key the server refused (warning in Contas)
+		property string supportName: ""      // 65: name / e-mail of the last support request (filled in again)
+		property string supportEmail: ""
+		property string supportPhone: ""
 	}
 	function parseList(text) {
 		try {
@@ -270,6 +338,9 @@ Item {
 		return null
 	}
 	function accountLabel(acc) {
+		var custom = customName(acc)
+		if (custom.length > 0)
+			return custom
 		var m = manualInfo(acc)
 		if (m)
 			return m.nome.length > 0 ? m.nome : m.usuario
@@ -321,12 +392,75 @@ Item {
 	// number field of the call card that is open (transfer / new call): what is typed goes to it, not out as DTMF
 	property var callInput: null
 	function sendTones(call, digits) {
+		// 65: in the 3-way call the tones go to every call of it (like a desk phone in conference)
+		if (call && call.core && call.core.isConference && confCalls >= 2) {
+			var sent = false
+			var list = conferenceCalls()
+			for (var i = 0; i < list.length; ++i) {
+				if (list[i].core && list[i].core.dtmfSendable) {
+					list[i].core.lSendDtmf(digits)
+					sent = true
+				}
+			}
+			if (sent)
+				sentDigits = (sentDigits + digits).slice(-64)
+			return sent
+		}
 		if (call && call.core && call.core.dtmfSendable) {
 			call.core.lSendDtmf(digits)
 			sentDigits = (sentDigits + digits).slice(-64)
 			return true
 		}
 		return false
+	}
+	// --- 65: the 3-way call ("Juntar") has its own controls: keypad (tones to everyone), mute, hold (leave / come back
+	//     to the conference: the others keep talking), hang up all. Each participant keeps its own row. ---
+	property bool confHeld: false
+	property bool confPad: true
+	onConfCallsChanged: {
+		if (confCalls < 2) {
+			confHeld = false
+			confPad = true
+		}
+	}
+	function conferenceCalls() {
+		var out = []
+		for (var i = 0; i < callCards.length; ++i) {
+			var c = callCards[i]
+			if (c.inConf && !c.ended && c.call && c.call.core)
+				out.push(c.call)
+		}
+		return out
+	}
+	function conferenceMuted() {
+		var list = conferenceCalls()
+		return list.length > 0 && list[0].core.microphoneMuted
+	}
+	function setConferenceMuted(muted) {
+		var list = conferenceCalls()
+		if (list.length > 0)
+			list[0].core.lSetMicrophoneMuted(muted)
+	}
+	function setConferenceHeld(held) {
+		var list = conferenceCalls()
+		if (list.length === 0)
+			return
+		console.info("[Abratel] conferência: " + (held ? "em espera (sai da conferência)" : "volta para a conferência"))
+		list[0].core.lSetPaused(held)
+		confHeld = held
+	}
+	// two calls to the same number: "(1)", "(2)" after the name, so the rows can be told apart
+	function sameNumberSuffix(card) {
+		var same = 0, pos = 0
+		for (var i = 0; i < callCards.length; ++i) {
+			var c = callCards[i]
+			if (c.ended || c.number !== card.number)
+				continue
+			same++
+			if (c === card)
+				pos = same
+		}
+		return same > 1 ? " (" + pos + ")" : ""
 	}
 	// --- Several calls: the cards register here (switch, hang up one, back to the first, merge) ---
 	property var callCards: []
@@ -776,8 +910,10 @@ Item {
 			mainItem.contactsLoading = false
 			mainItem.contactsFetchedAt = Date.now()
 			var ok = false
-			if (xhr.status === 404)
+			if (xhr.status === 404) {
 				mainItem.contactsStatus = "notfound"
+				mainItem.markKeyInvalid(true)
+			}
 			if (xhr.status === 200) {
 				try {
 					var data = JSON.parse(xhr.responseText)
@@ -792,6 +928,7 @@ Item {
 						mainItem.contactsRefreshSeconds = every >= 30 && every <= 86400 ? every : 1800
 						ok = true
 						mainItem.contactsStatus = "ok"
+						mainItem.markKeyInvalid(false)
 					}
 				} catch (e) {
 				}
@@ -834,8 +971,8 @@ Item {
 			accountsPanel.forceActiveFocus()
 		else if (shortcutsPanel.visible)
 			shortcutsPanel.forceActiveFocus()
-		else if (recordingsPanel.visible)
-			recordingsPanel.forceActiveFocus()
+		else if (aboutPanel.visible)
+			aboutPanel.forceActiveFocus()
 		else if (supportPanel.visible)
 			return
 		else if (tabs.currentIndex === 0)
@@ -1256,6 +1393,10 @@ Item {
 
 	// "Receber nova configuração por e-mail" with its result (Suporte, contacts notice, Contas)
 	component ResendBox: ColumnLayout {
+		id: resendBox
+		// where the box is (contacts / support / accounts): the answer of the server shows only in the box that asked
+		property string context: ""
+		readonly property bool mine: mainItem.resendContext === context
 		spacing: 4
 		FlatButton {
 			Layout.fillWidth: true
@@ -1264,11 +1405,11 @@ Item {
 			//: "Receber nova configuração por e-mail"
 			label: qsTr("abratel_resend_button")
 			labelSize: 11
-			onClicked: mainItem.requestNewConfig()
+			onClicked: mainItem.requestNewConfig(resendBox.context)
 		}
 		Text {
 			objectName: "resendResult"
-			visible: mainItem.resendSending || mainItem.resendResult.length > 0
+			visible: resendBox.mine && (mainItem.resendSending || mainItem.resendResult.length > 0)
 			Layout.fillWidth: true
 			text: mainItem.resendSending ? qsTr("abratel_support_sending") : mainItem.resendResult
 			Accessible.name: text
@@ -1277,12 +1418,28 @@ Item {
 			font.weight: 600
 			wrapMode: Text.WordWrap
 		}
-		FlatButton {
-			visible: mainItem.resendOfferPortal
+		RowLayout {
+			visible: resendBox.mine && mainItem.resendOfferPortal
 			Layout.fillWidth: true
-			Layout.preferredHeight: 28
-			label: qsTr("abratel_open_portal")
-			onClicked: Qt.openUrlExternally(mainItem.portalLink)
+			spacing: 4
+			FlatButton {
+				Layout.fillWidth: true
+				Layout.preferredWidth: 1
+				Layout.preferredHeight: 28
+				//: "Ativar"
+				label: qsTr("abratel_activate")
+				baseColor: mainItem.cBrand
+				labelColor: DefaultStyle.grey_0
+				onClicked: mainItem.openActivation()
+			}
+			FlatButton {
+				Layout.fillWidth: true
+				Layout.preferredWidth: 1
+				Layout.preferredHeight: 28
+				label: qsTr("abratel_open_portal")
+				labelSize: 11
+				onClicked: Qt.openUrlExternally(mainItem.portalLink)
+			}
 		}
 	}
 
@@ -1633,14 +1790,14 @@ Item {
 						onTriggered: accountsPanel.open()
 					}
 					Control.MenuItem {
-						//: "Gravações"
-						text: qsTr("abratel_menu_recordings")
-						onTriggered: recordingsPanel.open()
-					}
-					Control.MenuItem {
 						//: "Suporte"
 						text: qsTr("abratel_menu_support")
 						onTriggered: supportPanel.open()
+					}
+					Control.MenuItem {
+						//: "Sobre"
+						text: qsTr("abratel_menu_about")
+						onTriggered: aboutPanel.open()
 					}
 					Control.MenuItem {
 						//: "Sair"
@@ -1675,7 +1832,9 @@ Item {
 					//: "Contatos"
 					qsTr("abratel_tab_contacts"),
 					//: "Histórico"
-					qsTr("abratel_tab_history")
+					qsTr("abratel_tab_history"),
+					//: "Gravações"
+					qsTr("abratel_tab_recordings")
 				]
 				Item {
 					id: tab
@@ -1708,11 +1867,17 @@ Item {
 						objectName: tab.busy ? "dialTabCallTimer" : ""
 						anchors.centerIn: parent
 						Accessible.name: text
-						width: Math.min(implicitWidth, parent.width - 4)
+						width: parent.width - 4
+						height: parent.height
+						horizontalAlignment: Text.AlignHCenter
+						verticalAlignment: Text.AlignVCenter
 						elide: Text.ElideRight
 						text: tab.busy ? tab.modelData + " " + (mainItem.callDuration > 0 ? UtilsCpp.formatElapsedTime(mainItem.callDuration) : "•")
 							  : tab.modelData + (tab.missed > 0 ? " (" + tab.missed + ")" : "")
 						color: tab.busy ? Qt.darker(mainItem.cGreen, 1.25) : tab.selected ? mainItem.cBrand : tab.missed > 0 ? mainItem.cRed : mainItem.cMuted
+						// four tabs in a narrow window: the text shrinks to fit (never cut)
+						fontSizeMode: Text.HorizontalFit
+						minimumPixelSize: 9
 						font.pixelSize: tab.busy ? 12 : 13
 						font.weight: tab.selected || tab.busy ? 700 : 500
 					}
@@ -2117,6 +2282,7 @@ Item {
 								}
 								ResendBox {
 									Layout.fillWidth: true
+									context: "contacts"
 								}
 							}
 						}
@@ -2459,70 +2625,382 @@ Item {
 						}
 					}
 				}
+				// ---------- Gravações (65): the recordings of the calls, played inside the app ----------
+				// List "dd/mm/aaaa HH:MM — destino" (newest first) and a player: play / pause, a bar that shows where the
+				// playback is (drag it to jump) and the speed (1x, 1,5x, 2x, 2,5x). Recordings are WAV since 65; the .mkv of
+				// older versions are listed and played too.
+				Item {
+					id: recordingsTab
+					objectName: "recordingsTab"
+					property var files: []
+					property string currentPath: ""
+					property string currentTitle: ""
+					property real speed: 1.0
+					readonly property bool playing: player.playbackState === MediaPlayer.PlayingState
+					function refresh() {
+						files = UtilsCpp.abratelRecordings()
+					}
+					function toggle(f) {
+						if (f.path === currentPath) {
+							if (playing)
+								player.pause()
+							else
+								player.play()
+							return
+						}
+						currentPath = f.path
+						currentTitle = f.title
+						player.source = f.url
+						player.playbackRate = speed
+						player.play()
+						console.info("[Abratel] gravações: tocando " + f.name)
+					}
+					function timeText(ms) {
+						var s = Math.max(0, Math.floor(ms / 1000))
+						var m = Math.floor(s / 60)
+						s = s % 60
+						return m + ":" + (s < 10 ? "0" : "") + s
+					}
+					function sizeText(bytes) {
+						return bytes >= 1048576 ? (bytes / 1048576).toFixed(1).replace(".", ",") + " MB" : Math.max(1, Math.round(bytes / 1024)) + " KB"
+					}
+					Connections {
+						target: tabs
+						function onCurrentIndexChanged() {
+							if (tabs.currentIndex === 3)
+								recordingsTab.refresh()
+						}
+					}
+					Connections {
+						target: mainItem
+						// a call stops the playback (the speaker is for the call)
+						function onInCallChanged() {
+							if (mainItem.inCall && recordingsTab.playing)
+								player.pause()
+						}
+					}
+					MediaPlayer {
+						id: player
+						audioOutput: AudioOutput {
+							id: playerOutput
+						}
+						playbackRate: recordingsTab.speed
+						onErrorOccurred: (error, errorString) => {
+							console.warn("[Abratel] gravações: não tocou: " + errorString)
+							//: "Não foi possível tocar esta gravação"
+							mainItem.say(qsTr("abratel_recording_cannot_play"), true)
+						}
+					}
+					ColumnLayout {
+						anchors.fill: parent
+						spacing: 0
+						ListView {
+							id: recordingsList
+							objectName: "recordingsList"
+							Layout.fillWidth: true
+							Layout.fillHeight: true
+							clip: true
+							boundsBehavior: Flickable.StopAtBounds
+							Control.ScrollBar.vertical: Control.ScrollBar {}
+							model: recordingsTab.files
+							delegate: Rectangle {
+								id: recRow
+								required property var modelData
+								required property int index
+								property bool current: modelData.path === recordingsTab.currentPath
+								width: recordingsList.width
+								height: 40
+								color: current ? Qt.lighter(mainItem.cPick, 1.04) : recArea.containsMouse ? mainItem.cKey : index % 2 === 1 ? DefaultStyle.grey_100 : "transparent"
+								MouseArea {
+									id: recArea
+									anchors.fill: parent
+									hoverEnabled: true
+									cursorShape: Qt.PointingHandCursor
+									onClicked: recordingsTab.toggle(recRow.modelData)
+								}
+								RowLayout {
+									anchors.fill: parent
+									anchors.leftMargin: mainItem.pad
+									anchors.rightMargin: 4
+									spacing: 4
+									ColumnLayout {
+										Layout.fillWidth: true
+										spacing: 0
+										Text {
+											Layout.fillWidth: true
+											text: recRow.modelData.title
+											Accessible.name: text
+											color: recRow.current ? mainItem.cBrand : mainItem.cText
+											font.pixelSize: 12
+											font.weight: recRow.current ? 700 : 500
+											elide: Text.ElideRight
+											maximumLineCount: 1
+										}
+										Text {
+											Layout.fillWidth: true
+											text: recordingsTab.sizeText(recRow.modelData.size) + (recRow.current && player.duration > 0 ? "  ·  " + recordingsTab.timeText(player.duration) : "")
+											color: mainItem.cMuted
+											font.pixelSize: 10
+											elide: Text.ElideRight
+											maximumLineCount: 1
+										}
+									}
+									FlatButton {
+										Layout.preferredWidth: 28
+										Layout.preferredHeight: 26
+										//: "Ouvir" / "Pausar"
+										label: recRow.current && recordingsTab.playing ? qsTr("abratel_recording_pause") : qsTr("abratel_recording_play")
+										showLabel: false
+										iconSource: recRow.current && recordingsTab.playing ? AppIcons.pauseFill : AppIcons.playFill
+										labelColor: mainItem.cBrand
+										baseColor: "transparent"
+										onClicked: recordingsTab.toggle(recRow.modelData)
+									}
+								}
+							}
+							Text {
+								anchors.centerIn: parent
+								visible: recordingsList.count === 0
+								//: "Nenhuma gravação"
+								text: qsTr("abratel_recordings_empty")
+								color: mainItem.cMuted
+								font.pixelSize: 12
+							}
+						}
+						// player of the recording chosen in the list
+						Rectangle {
+							objectName: "recordingPlayer"
+							visible: recordingsTab.currentPath.length > 0
+							Layout.fillWidth: true
+							Layout.preferredHeight: playerColumn.implicitHeight + 12
+							color: DefaultStyle.grey_100
+							Rectangle {
+								width: parent.width
+								height: 1
+								color: mainItem.cLine
+							}
+							ColumnLayout {
+								id: playerColumn
+								anchors.left: parent.left
+								anchors.right: parent.right
+								anchors.top: parent.top
+								anchors.margins: 6
+								spacing: 4
+								Text {
+									Layout.fillWidth: true
+									text: recordingsTab.currentTitle
+									color: mainItem.cText
+									font.pixelSize: 11
+									font.weight: 700
+									elide: Text.ElideRight
+									maximumLineCount: 1
+								}
+								RowLayout {
+									Layout.fillWidth: true
+									spacing: 4
+									FlatButton {
+										objectName: "recordingPlayPause"
+										Layout.preferredWidth: 30
+										Layout.preferredHeight: 28
+										//: "Tocar" / "Pausar"
+										label: recordingsTab.playing ? qsTr("abratel_recording_pause") : qsTr("abratel_recording_play")
+										showLabel: false
+										iconSource: recordingsTab.playing ? AppIcons.pauseFill : AppIcons.playFill
+										baseColor: mainItem.cBrand
+										labelColor: DefaultStyle.grey_0
+										onClicked: recordingsTab.playing ? player.pause() : player.play()
+									}
+									// where the playback is; dragging it jumps (the lighter part is what is already loaded)
+									Control.Slider {
+										id: seekBar
+										objectName: "recordingSeek"
+										Layout.fillWidth: true
+										Layout.preferredHeight: 22
+										from: 0
+										to: Math.max(1, player.duration)
+										enabled: player.seekable
+										Connections {
+											target: player
+											function onPositionChanged() {
+												if (!seekBar.pressed)
+													seekBar.value = player.position
+											}
+										}
+										//: "Posição da gravação"
+										Accessible.name: qsTr("abratel_recording_position")
+										onMoved: player.setPosition(value)
+										background: Rectangle {
+											x: seekBar.leftPadding
+											y: seekBar.topPadding + seekBar.availableHeight / 2 - height / 2
+											width: seekBar.availableWidth
+											height: 5
+											radius: 2
+											color: DefaultStyle.main2_200
+											Rectangle {
+												width: Math.max(0, Math.min(1, player.bufferProgress)) * parent.width
+												height: parent.height
+												radius: 2
+												color: DefaultStyle.main2_300
+											}
+											Rectangle {
+												width: seekBar.visualPosition * parent.width
+												height: parent.height
+												radius: 2
+												color: mainItem.cBrand
+											}
+										}
+										handle: Rectangle {
+											x: seekBar.leftPadding + seekBar.visualPosition * (seekBar.availableWidth - width)
+											y: seekBar.topPadding + seekBar.availableHeight / 2 - height / 2
+											width: 12
+											height: 12
+											radius: 6
+											color: mainItem.cBrand
+										}
+									}
+									Text {
+										objectName: "recordingTime"
+										text: recordingsTab.timeText(seekBar.pressed ? seekBar.value : player.position) + " / " + recordingsTab.timeText(player.duration)
+										Accessible.name: text
+										color: mainItem.cMuted
+										font.pixelSize: 10
+									}
+								}
+								RowLayout {
+									Layout.fillWidth: true
+									spacing: 4
+									Repeater {
+										model: [{ t: "1x", v: 1.0 }, { t: "1,5x", v: 1.5 }, { t: "2x", v: 2.0 }, { t: "2,5x", v: 2.5 }]
+										FlatButton {
+											required property var modelData
+											Layout.fillWidth: true
+											Layout.preferredWidth: 1
+											Layout.preferredHeight: 24
+											label: modelData.t
+											labelSize: 11
+											baseColor: DefaultStyle.grey_0
+											checked: Math.abs(recordingsTab.speed - modelData.v) < 0.01
+											//: "Velocidade %1"
+											Accessible.name: qsTr("abratel_recording_speed").arg(modelData.t)
+											onClicked: {
+												recordingsTab.speed = modelData.v
+												player.playbackRate = modelData.v
+											}
+										}
+									}
+								}
+							}
+						}
+						RowLayout {
+							Layout.fillWidth: true
+							Layout.fillHeight: false
+							Layout.margins: mainItem.pad
+							spacing: 6
+							FlatButton {
+								Layout.fillWidth: true
+								Layout.preferredHeight: 28
+								//: "Abrir a pasta"
+								label: qsTr("abratel_recordings_open_folder")
+								labelSize: 11
+								onClicked: Qt.openUrlExternally("file:///" + UtilsCpp.getCaptureDirpaths().replace(/\\/g, "/"))
+							}
+						}
+					}
+				}
 			}
 
-			// ---------- Contas: the Abratel account (no details) and the SIP accounts added by hand ----------
+			// ---------- Contas: the Abratel account (no details) and, from older versions, the SIP accounts added by hand.
+			//            65: a click on an account changes the name shown on this computer; each account can be removed
+			//            (after a confirmation); "Adicionar conta" only takes an Abratel activation link (no SIP form). ----------
 			Rectangle {
 				id: accountsPanel
+				objectName: "accountsPanel"
 				anchors.fill: parent
 				visible: false
 				color: DefaultStyle.grey_0
-				property bool adding: false
-				property bool waiting: false
-				property int transport: LinphoneEnums.TransportType.Udp
+				// "" = list, "add" = activation, "rename" = name shown, "remove" = confirmation
+				property string mode: ""
+				property var target: null
+				// (kept for older callers)
+				readonly property bool adding: mode === "add"
 				onVisibleChanged: mainItem.grabFocus()
 				function open() {
 					mainItem.closePanels()
-					adding = false
-					waiting = false
+					mode = ""
+					target = null
 					visible = true
 				}
 				function startAdding() {
-					accName.text = ""
-					accUser.text = ""
-					accPassword.text = ""
-					accServer.text = ""
-					accPort.text = ""
-					transport = LinphoneEnums.TransportType.Udp
-					accError.text = ""
-					adding = true
-					accName.forceActiveFocus()
+					activationLink.text = ""
+					activationError.text = ""
+					mode = "add"
+					activationFocus.restart()
 				}
-				function saveAccount() {
-					var usuario = accUser.text.trim()
-					var servidor = accServer.text.trim()
-					var porta = accPort.text.trim()
-					if (usuario.length === 0 || accPassword.text.length === 0 || servidor.length === 0) {
-						//: "Preencha usuário, senha e servidor"
-						accError.text = qsTr("abratel_account_missing")
+				function startRename(acc) {
+					target = acc
+					renameField.text = mainItem.accountLabel(acc)
+					mode = "rename"
+					renameFocus.restart()
+				}
+				function startRemove(acc) {
+					target = acc
+					mode = "remove"
+				}
+				function activate() {
+					var link = activationLink.text.trim()
+					if (link.length === 0) {
+						//: "Cole o link de ativação"
+						activationError.text = qsTr("abratel_activation_paste")
 						return
 					}
-					var tname = transport === LinphoneEnums.TransportType.Tcp ? "tcp" : transport === LinphoneEnums.TransportType.Tls ? "tls" : "udp"
-					// written first, so the new account is known as "added by hand" as soon as it shows up
-					var list = mainItem.manualAccounts.filter(function (m) { return !(m.usuario === usuario && m.servidor === servidor) })
-					list.push({ nome: accName.text.trim(), usuario: usuario, servidor: servidor, porta: porta, transporte: tname.toUpperCase() })
-					recentStore.manualAccounts = JSON.stringify(list)
-					accError.text = ""
-					waiting = true
-					// same path as the upstream "third party SIP account" login page
-					LoginPageCpp.login(usuario, accPassword.text, accName.text.trim(), servidor, transport,
-									   porta.length > 0 ? "sip:" + servidor + ":" + porta + ";transport=" + tname : "", "", "")
-				}
-				Connections {
-					target: LoginPageCpp
-					enabled: accountsPanel.waiting
-					function onErrorMessageChanged(error) {
-						if (error.length > 0) {
-							accError.text = error
-							accountsPanel.waiting = false
-						}
+					// the full "abratelphone-config:https://..." link (or any "<app>-config:") as well as the bare URL
+					link = link.replace(/^[a-z0-9.+-]+-config:(\/\/)?/i, "")
+					if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(link))
+						link = "https://" + link
+					if (!/^https:\/\/([a-z0-9-]+\.)*abratel\.com\.br\//i.test(link)) {
+						//: "Este não é um link de ativação da Abratel"
+						activationError.text = qsTr("abratel_activation_not_abratel")
+						return
 					}
-					function onRegistrationStateChanged() {
-						if (LoginPageCpp.registrationState === LinphoneEnums.RegistrationState.Ok) {
-							accountsPanel.waiting = false
-							accountsPanel.adding = false
-							accPassword.text = ""
-						}
+					console.info("[Abratel] contas: ativação por link colado")
+					//: "Ativando... o aplicativo reinicia sozinho"
+					activationError.text = qsTr("abratel_activation_working")
+					UtilsCpp.useFetchConfig(link)
+				}
+				function removeTarget() {
+					var acc = target
+					if (!acc || !acc.core) {
+						mode = ""
+						return
+					}
+					var info = mainItem.manualInfo(acc)
+					console.info("[Abratel] contas: removendo uma conta" + (info ? " (adicionada à mão)" : " (da ativação Abratel)"))
+					mainItem.setCustomName(acc, "")
+					if (info)
+						mainItem.forgetManualAccount(info)
+					else {
+						// the activation goes with its account: support key, contacts URL and the downloaded list
+						UtilsCpp.abratelForgetActivation()
+						recentStore.serverContacts = ""
+						recentStore.invalidKey = ""
+					}
+					acc.core.removeAccount()
+					target = null
+					mode = ""
+					//: "Conta removida"
+					mainItem.say(qsTr("abratel_account_removed"), false)
+				}
+				Timer {
+					id: activationFocus
+					interval: 200
+					onTriggered: activationLink.forceActiveFocus()
+				}
+				Timer {
+					id: renameFocus
+					interval: 200
+					onTriggered: {
+						renameField.forceActiveFocus()
+						renameField.selectAll()
 					}
 				}
 				ColumnLayout {
@@ -2531,15 +3009,18 @@ Item {
 					spacing: 6
 					Text {
 						Layout.fillWidth: true
-						//: "Contas" / "Adicionar conta"
-						text: accountsPanel.adding ? qsTr("abratel_account_add") : qsTr("abratel_menu_accounts")
+						//: "Contas" / "Adicionar conta" / "Nome da conta" / "Remover conta"
+						text: accountsPanel.mode === "add" ? qsTr("abratel_account_add")
+							  : accountsPanel.mode === "rename" ? qsTr("abratel_account_rename_title")
+							  : accountsPanel.mode === "remove" ? qsTr("abratel_account_remove_title")
+							  : qsTr("abratel_menu_accounts")
 						color: mainItem.cText
 						font.pixelSize: 14
 						font.weight: 700
 					}
 					ListView {
 						id: accountsList
-						visible: !accountsPanel.adding
+						visible: accountsPanel.mode === ""
 						Layout.fillWidth: true
 						Layout.fillHeight: true
 						clip: true
@@ -2550,192 +3031,240 @@ Item {
 							id: accountRow
 							property var acc: modelData
 							property var info: mainItem.manualInfo(acc)
+							// the warning only when the server really refused the key of this computer (Abratel account)
+							property bool warn: info === null && mainItem.keyInvalid
+							objectName: "accountRow"
 							width: accountsList.width
-							height: 46
+							height: rowColumn.implicitHeight + 12
 							radius: 6
-							color: mainItem.cKey
-							RowLayout {
+							color: rowArea.containsMouse ? Qt.darker(mainItem.cKey, 1.03) : mainItem.cKey
+							MouseArea {
+								id: rowArea
 								anchors.fill: parent
+								hoverEnabled: true
+								cursorShape: Qt.PointingHandCursor
+								onClicked: accountsPanel.startRename(accountRow.acc)
+							}
+							ColumnLayout {
+								id: rowColumn
+								anchors.left: parent.left
+								anchors.right: parent.right
+								anchors.verticalCenter: parent.verticalCenter
 								anchors.leftMargin: 8
-								anchors.rightMargin: 6
-								spacing: 6
-								Rectangle {
-									Layout.preferredWidth: 8
-									Layout.preferredHeight: 8
-									radius: 4
-									color: mainItem.accountStateColor(accountRow.acc)
-								}
-								ColumnLayout {
+								anchors.rightMargin: 4
+								spacing: 4
+								RowLayout {
 									Layout.fillWidth: true
-									spacing: 0
-									Text {
-										Layout.fillWidth: true
-										text: mainItem.accountLabel(accountRow.acc)
-										color: mainItem.cText
-										font.pixelSize: 13
-										font.weight: 500
-										maximumLineCount: 1
-										elide: Text.ElideRight
+									spacing: 5
+									Rectangle {
+										Layout.preferredWidth: 8
+										Layout.preferredHeight: 8
+										radius: 4
+										color: mainItem.accountStateColor(accountRow.acc)
 									}
-									Text {
+									ColumnLayout {
 										Layout.fillWidth: true
-										// only the accounts added by hand show their details
-										text: (accountRow.info ? accountRow.info.usuario + "@" + accountRow.info.servidor
-															 + (accountRow.info.porta.length > 0 ? ":" + accountRow.info.porta : "") + "  ·  " + accountRow.info.transporte + "  ·  " : "")
-											  + mainItem.accountStateText(accountRow.acc)
-										color: mainItem.cMuted
+										spacing: 0
+										Text {
+											Layout.fillWidth: true
+											text: mainItem.accountLabel(accountRow.acc)
+											//: "%1 (clique para mudar o nome)"
+											Accessible.name: qsTr("abratel_account_click_to_rename").arg(text)
+											Accessible.role: Accessible.Button
+											Accessible.onPressAction: accountsPanel.startRename(accountRow.acc)
+											color: mainItem.cText
+											font.pixelSize: 13
+											font.weight: 500
+											maximumLineCount: 1
+											elide: Text.ElideRight
+										}
+										Text {
+											Layout.fillWidth: true
+											// only the accounts added by hand show their details
+											text: (accountRow.info ? accountRow.info.usuario + "@" + accountRow.info.servidor + "  ·  " : "")
+												  + mainItem.accountStateText(accountRow.acc)
+											color: mainItem.cMuted
+											font.pixelSize: 11
+											maximumLineCount: 1
+											elide: Text.ElideRight
+										}
+									}
+									FlatButton {
+										Layout.preferredWidth: 22
+										Layout.preferredHeight: 26
+										//: "Reconectar"
+										label: qsTr("abratel_reconnect")
+										showLabel: false
+										iconSource: AppIcons.reloadArrow
+										labelColor: mainItem.cMuted
+										baseColor: "transparent"
+										enabled: !mainItem.reconnecting
+										onClicked: mainItem.reconnect(accountRow.acc)
+									}
+									FlatButton {
+										visible: accountProxy.count > 1
+										Layout.preferredWidth: 50
+										Layout.preferredHeight: 26
+										baseColor: DefaultStyle.grey_0
+										//: "Padrão" (conta usada para ligar)
+										label: qsTr("abratel_account_default")
+										labelSize: 11
+										checked: accountRow.acc && accountRow.acc.core && accountRow.acc.core.isDefaultAccount
+										onClicked: accountRow.acc.core.lSetDefaultAccount()
+									}
+									FlatButton {
+										objectName: "accountRemoveButton"
+										Layout.preferredWidth: 22
+										Layout.preferredHeight: 26
+										//: "Remover conta"
+										label: qsTr("abratel_account_remove")
+										showLabel: false
+										iconSource: AppIcons.trashCan
+										labelColor: mainItem.cMuted
+										baseColor: "transparent"
+										onClicked: accountsPanel.startRemove(accountRow.acc)
+									}
+								}
+								// key refused by the server: this computer has to be activated again
+								RowLayout {
+									visible: accountRow.warn
+									Layout.fillWidth: true
+									spacing: 4
+									Text {
+										objectName: "accountKeyWarning"
+										Layout.fillWidth: true
+										//: "Este aparelho precisa ser ativado novamente pelo portal."
+										text: qsTr("abratel_key_invalid")
+										Accessible.name: text
+										color: mainItem.cRed
 										font.pixelSize: 11
-										maximumLineCount: 1
-										elide: Text.ElideRight
+										wrapMode: Text.WordWrap
 									}
-								}
-								FlatButton {
-									Layout.preferredWidth: 24
-									Layout.preferredHeight: 26
-									//: "Reconectar"
-									label: qsTr("abratel_reconnect")
-									showLabel: false
-									iconSource: AppIcons.reloadArrow
-									labelColor: mainItem.cMuted
-									baseColor: "transparent"
-									enabled: !mainItem.reconnecting
-									onClicked: mainItem.reconnect(accountRow.acc)
-								}
-								FlatButton {
-									Layout.preferredWidth: 58
-									Layout.preferredHeight: 26
-									baseColor: DefaultStyle.grey_0
-									//: "Padrão" (conta usada para ligar)
-									label: qsTr("abratel_account_default")
-									checked: accountRow.acc && accountRow.acc.core && accountRow.acc.core.isDefaultAccount
-									onClicked: accountRow.acc.core.lSetDefaultAccount()
-								}
-								FlatButton {
-									visible: accountRow.info !== null
-									Layout.preferredWidth: 24
-									Layout.preferredHeight: 26
-									//: "Remover"
-									label: qsTr("abratel_account_remove")
-									showLabel: false
-									iconSource: AppIcons.trashCan
-									labelColor: mainItem.cMuted
-									baseColor: "transparent"
-									onClicked: {
-										var info = accountRow.info
-										accountRow.acc.core.removeAccount()
-										mainItem.forgetManualAccount(info)
+									FlatButton {
+										Layout.preferredHeight: 24
+										//: "Ativar"
+										label: qsTr("abratel_activate")
+										labelSize: 11
+										baseColor: mainItem.cBrand
+										labelColor: DefaultStyle.grey_0
+										onClicked: accountsPanel.startAdding()
 									}
 								}
 							}
 						}
 					}
-					SmallField {
-						id: accName
-						visible: accountsPanel.adding
-						Layout.fillWidth: true
-						//: "Nome da conta"
-						placeholderText: qsTr("abratel_account_name")
-					}
-					SmallField {
-						id: accUser
-						visible: accountsPanel.adding
-						Layout.fillWidth: true
-						//: "Usuário"
-						placeholderText: qsTr("abratel_account_user")
-					}
-					SmallField {
-						id: accPassword
-						visible: accountsPanel.adding
-						Layout.fillWidth: true
-						echoMode: TextInput.Password
-						//: "Senha"
-						placeholderText: qsTr("abratel_account_password")
-					}
-					SmallField {
-						id: accServer
-						visible: accountsPanel.adding
-						Layout.fillWidth: true
-						//: "Servidor (domínio)"
-						placeholderText: qsTr("abratel_account_server")
-					}
-					RowLayout {
-						visible: accountsPanel.adding
-						Layout.fillWidth: true
-						spacing: 4
-						SmallField {
-							id: accPort
-							Layout.fillWidth: true
-							validator: IntValidator { bottom: 1; top: 65535 }
-							//: "Porta (opcional)"
-							placeholderText: qsTr("abratel_account_port")
-						}
-						Repeater {
-							model: [
-								{ t: "UDP", v: LinphoneEnums.TransportType.Udp },
-								{ t: "TCP", v: LinphoneEnums.TransportType.Tcp },
-								{ t: "TLS", v: LinphoneEnums.TransportType.Tls }
-							]
-							FlatButton {
-								required property var modelData
-								Layout.preferredWidth: 44
-								Layout.preferredHeight: 26
-								label: modelData.t
-								checked: accountsPanel.transport === modelData.v
-								onClicked: accountsPanel.transport = modelData.v
-							}
-						}
-					}
+					// --- "Adicionar conta": Abratel activation only (link from the e-mail / portal) ---
 					Text {
-						id: accError
-						visible: accountsPanel.adding && (text.length > 0 || accountsPanel.waiting)
+						visible: accountsPanel.mode === "add"
 						Layout.fillWidth: true
-						color: accountsPanel.waiting && text.length === 0 ? mainItem.cMuted : mainItem.cRed
+						//: "Cole aqui o link de ativação que chegou por e-mail (ou gere um novo no portal: Ramais › Mais opções › Onde usar)."
+						text: qsTr("abratel_account_add_hint")
+						color: mainItem.cText
 						font.pixelSize: 11
 						wrapMode: Text.WordWrap
-						Text {
-							visible: accountsPanel.waiting && parent.text.length === 0
-							//: "Conectando a conta..."
-							text: qsTr("abratel_account_connecting")
-							color: mainItem.cMuted
-							font.pixelSize: 11
+					}
+					SmallField {
+						id: activationLink
+						objectName: "accountActivationLink"
+						visible: accountsPanel.mode === "add"
+						Layout.fillWidth: true
+						//: "Link de ativação"
+						placeholderText: qsTr("abratel_activation_link")
+						Accessible.name: placeholderText
+						onAccepted: accountsPanel.activate()
+					}
+					Text {
+						id: activationError
+						visible: accountsPanel.mode === "add" && text.length > 0
+						Layout.fillWidth: true
+						color: text === qsTr("abratel_activation_working") ? mainItem.cMuted : mainItem.cRed
+						font.pixelSize: 11
+						wrapMode: Text.WordWrap
+					}
+					// --- name shown on this computer ---
+					Text {
+						visible: accountsPanel.mode === "rename"
+						Layout.fillWidth: true
+						//: "Nome que aparece neste computador (na linha de baixo e nas contas). Não muda nada no ramal."
+						text: qsTr("abratel_account_rename_hint")
+						color: mainItem.cMuted
+						font.pixelSize: 11
+						wrapMode: Text.WordWrap
+					}
+					SmallField {
+						id: renameField
+						objectName: "accountRenameField"
+						visible: accountsPanel.mode === "rename"
+						Layout.fillWidth: true
+						maximumLength: 40
+						//: "Nome da conta"
+						placeholderText: qsTr("abratel_account_name")
+						Accessible.name: placeholderText
+						onAccepted: {
+							mainItem.setCustomName(accountsPanel.target, text)
+							accountsPanel.mode = ""
 						}
 					}
+					// --- remove: confirmation ---
+					Text {
+						objectName: "accountRemoveQuestion"
+						visible: accountsPanel.mode === "remove"
+						Layout.fillWidth: true
+						//: "Remover a conta \"%1\" deste computador? ..."
+						text: qsTr("abratel_account_remove_question").arg(accountsPanel.target ? mainItem.accountLabel(accountsPanel.target) : "")
+						Accessible.name: text
+						color: mainItem.cText
+						font.pixelSize: 12
+						wrapMode: Text.WordWrap
+					}
 					Item {
-						visible: accountsPanel.adding
+						visible: accountsPanel.mode !== ""
 						Layout.fillHeight: true
 					}
 					ResendBox {
-						visible: !accountsPanel.adding
+						visible: accountsPanel.mode === ""
 						Layout.fillWidth: true
+						context: "accounts"
 					}
 					RowLayout {
 						Layout.fillWidth: true
 						Layout.fillHeight: false
 						spacing: 6
 						FlatButton {
+							objectName: "accountsMainButton"
 							Layout.fillWidth: true
 							Layout.preferredWidth: 1
 							Layout.preferredHeight: 28
-							enabled: !accountsPanel.waiting
-							baseColor: accountsPanel.adding ? mainItem.cBrand : DefaultStyle.grey_100
-							labelColor: accountsPanel.adding ? DefaultStyle.grey_0 : DefaultStyle.main2_700
-							//: "Salvar" / "Adicionar conta"
-							label: accountsPanel.adding ? qsTr("abratel_contact_save") : qsTr("abratel_account_add")
-							onClicked: accountsPanel.adding ? accountsPanel.saveAccount() : accountsPanel.startAdding()
+							baseColor: accountsPanel.mode === "remove" ? mainItem.cRed : accountsPanel.mode !== "" ? mainItem.cBrand : DefaultStyle.grey_100
+							labelColor: accountsPanel.mode !== "" ? DefaultStyle.grey_0 : DefaultStyle.main2_700
+							//: "Adicionar conta" / "Ativar" / "Salvar" / "Remover"
+							label: accountsPanel.mode === "add" ? qsTr("abratel_activate")
+								   : accountsPanel.mode === "rename" ? qsTr("abratel_contact_save")
+								   : accountsPanel.mode === "remove" ? qsTr("abratel_account_remove_confirm")
+								   : qsTr("abratel_account_add")
+							onClicked: {
+								if (accountsPanel.mode === "add")
+									accountsPanel.activate()
+								else if (accountsPanel.mode === "rename") {
+									mainItem.setCustomName(accountsPanel.target, renameField.text)
+									accountsPanel.mode = ""
+								} else if (accountsPanel.mode === "remove")
+									accountsPanel.removeTarget()
+								else
+									accountsPanel.startAdding()
+							}
 						}
 						FlatButton {
 							Layout.fillWidth: true
 							Layout.preferredWidth: 1
 							Layout.preferredHeight: 28
 							//: "Cancelar" / "Fechar"
-							label: accountsPanel.adding ? qsTr("abratel_cancel") : qsTr("abratel_close")
+							label: accountsPanel.mode !== "" ? qsTr("abratel_cancel") : qsTr("abratel_close")
 							onClicked: {
-								if (accountsPanel.adding) {
-									accountsPanel.adding = false
-									accountsPanel.waiting = false
-								} else {
+								if (accountsPanel.mode !== "")
+									accountsPanel.mode = ""
+								else
 									accountsPanel.visible = false
-								}
 							}
 						}
 					}
@@ -2909,130 +3438,139 @@ Item {
 				}
 			}
 
-			// ---------- Gravações: the recordings of the calls (folder of the recordings) ----------
+			// ---------- Sobre (65): version of the app, build, Linphone base / SDK, licence (GPLv3) and source code ----------
 			Rectangle {
-				id: recordingsPanel
+				id: aboutPanel
+				objectName: "aboutPanel"
 				anchors.fill: parent
 				visible: false
 				color: DefaultStyle.grey_0
-				property var files: []
+				property var info: ({})
 				onVisibleChanged: mainItem.grabFocus()
 				function open() {
 					mainItem.closePanels()
-					files = UtilsCpp.abratelRecordings()
+					info = UtilsCpp.abratelAboutInfo()
 					visible = true
 				}
-				function sizeText(bytes) {
-					return bytes >= 1048576 ? (bytes / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(bytes / 1024)) + " KB"
-				}
-				ColumnLayout {
+				Keys.onEscapePressed: visible = false
+				Flickable {
+					id: aboutFlick
 					anchors.fill: parent
 					anchors.margins: mainItem.pad
-					spacing: 6
-					Text {
-						Layout.fillWidth: true
-						//: "Gravações"
-						text: qsTr("abratel_menu_recordings")
-						color: mainItem.cText
-						font.pixelSize: 14
-						font.weight: 700
-					}
-					Text {
-						Layout.fillWidth: true
-						text: UtilsCpp.getCaptureDirpaths()
-						color: mainItem.cMuted
-						font.pixelSize: 10
-						wrapMode: Text.WrapAnywhere
-					}
-					ListView {
-						id: recordingsList
-						Layout.fillWidth: true
-						Layout.fillHeight: true
-						clip: true
-						boundsBehavior: Flickable.StopAtBounds
-						Control.ScrollBar.vertical: Control.ScrollBar {}
-						model: recordingsPanel.files
-						delegate: Rectangle {
-							id: recRow
-							required property var modelData
-							required property int index
-							width: recordingsList.width
-							height: 40
-							color: index % 2 === 1 ? DefaultStyle.grey_100 : "transparent"
-							RowLayout {
-								anchors.fill: parent
-								anchors.leftMargin: 4
-								anchors.rightMargin: 2
-								spacing: 4
-								ColumnLayout {
-									Layout.fillWidth: true
-									spacing: 0
-									Text {
-										Layout.fillWidth: true
-										text: recRow.modelData.name
-										Accessible.name: text
-										color: mainItem.cText
-										font.pixelSize: 11
-										font.weight: 500
-										elide: Text.ElideMiddle
-									}
-									Text {
-										Layout.fillWidth: true
-										text: UtilsCpp.formatDate(recRow.modelData.date) + "  ·  " + recordingsPanel.sizeText(recRow.modelData.size)
-										color: mainItem.cMuted
-										font.pixelSize: 10
-										elide: Text.ElideRight
-									}
-								}
-								FlatButton {
-									Layout.preferredWidth: 28
-									Layout.preferredHeight: 26
-									//: "Ouvir"
-									label: qsTr("abratel_recording_play")
-									showLabel: false
-									iconSource: AppIcons.playFill
-									labelColor: mainItem.cBrand
-									baseColor: "transparent"
-									onClicked: Qt.openUrlExternally(recRow.modelData.url)
-								}
-							}
+					contentWidth: width
+					contentHeight: aboutColumn.implicitHeight
+					clip: true
+					boundsBehavior: Flickable.StopAtBounds
+					Control.ScrollBar.vertical: Control.ScrollBar {}
+					ColumnLayout {
+						id: aboutColumn
+						width: aboutFlick.width
+						spacing: 6
+						Text {
+							Layout.fillWidth: true
+							//: "Sobre"
+							text: qsTr("abratel_menu_about")
+							color: mainItem.cText
+							font.pixelSize: 14
+							font.weight: 700
+						}
+						Image {
+							Layout.alignment: Qt.AlignHCenter
+							Layout.topMargin: 4
+							Layout.preferredWidth: 56
+							Layout.preferredHeight: 56
+							sourceSize.width: 56
+							sourceSize.height: 56
+							fillMode: Image.PreserveAspectFit
+							source: AppIcons.splashscreenLogo
 						}
 						Text {
-							anchors.centerIn: parent
-							visible: recordingsList.count === 0
-							//: "Nenhuma gravação"
-							text: qsTr("abratel_recordings_empty")
+							objectName: "aboutVersion"
+							Layout.fillWidth: true
+							horizontalAlignment: Text.AlignHCenter
+							text: applicationName + " " + (aboutPanel.info.version || "")
+							Accessible.name: text
+							color: mainItem.cText
+							font.pixelSize: 16
+							font.weight: 700
+							wrapMode: Text.WordWrap
+						}
+						Text {
+							Layout.fillWidth: true
+							horizontalAlignment: Text.AlignHCenter
+							//: "Compilado em %1"
+							text: qsTr("abratel_about_built").arg(aboutPanel.info.date || "—")
+								  + (aboutPanel.info.commit ? "\n" + qsTr("abratel_about_commit").arg(aboutPanel.info.commit) : "")
+							Accessible.name: text
 							color: mainItem.cMuted
-							font.pixelSize: 12
+							font.pixelSize: 11
+							wrapMode: Text.WordWrap
 						}
-					}
-					RowLayout {
-						Layout.fillWidth: true
-						Layout.fillHeight: false
-						spacing: 6
+						Rectangle {
+							Layout.fillWidth: true
+							Layout.preferredHeight: 1
+							Layout.topMargin: 4
+							color: mainItem.cLine
+						}
+						Text {
+							objectName: "aboutBase"
+							Layout.fillWidth: true
+							//: "Baseado no Linphone %1 (SDK %2, Qt %3), da Belledonne Communications."
+							text: qsTr("abratel_about_base").arg(aboutPanel.info.base || "—").arg(aboutPanel.info.sdk || "—").arg(aboutPanel.info.qt || "—")
+							Accessible.name: text
+							color: mainItem.cText
+							font.pixelSize: 11
+							wrapMode: Text.WordWrap
+						}
+						Text {
+							Layout.fillWidth: true
+							//: "Licença: GNU GPL versão 3. Este programa é software livre: você pode redistribuí-lo e modificá-lo nos termos da licença; o código-fonte está disponível."
+							text: qsTr("abratel_about_licence")
+							Accessible.name: text
+							color: mainItem.cText
+							font.pixelSize: 11
+							wrapMode: Text.WordWrap
+						}
 						FlatButton {
 							Layout.fillWidth: true
-							Layout.preferredWidth: 1
 							Layout.preferredHeight: 28
-							//: "Abrir a pasta"
-							label: qsTr("abratel_recordings_open_folder")
-							onClicked: Qt.openUrlExternally("file:///" + UtilsCpp.getCaptureDirpaths().replace(/\\/g, "/"))
+							//: "Ver a licença (GPLv3)"
+							label: qsTr("abratel_about_licence_button")
+							labelSize: 11
+							onClicked: Qt.openUrlExternally("https://www.gnu.org/licenses/gpl-3.0.html")
 						}
 						FlatButton {
 							Layout.fillWidth: true
-							Layout.preferredWidth: 1
 							Layout.preferredHeight: 28
-							//: "Fechar"
+							//: "Código-fonte"
+							label: qsTr("abratel_about_source")
+							labelSize: 11
+							onClicked: Qt.openUrlExternally(mainItem.sourceLink)
+						}
+						Text {
+							Layout.fillWidth: true
+							text: "© Abratel · " + (aboutPanel.info.os || "")
+							color: mainItem.cMuted
+							font.pixelSize: 10
+							wrapMode: Text.WordWrap
+						}
+						FlatButton {
+							Layout.fillWidth: true
+							Layout.preferredHeight: 28
+							Layout.topMargin: 4
 							label: qsTr("abratel_close")
-							onClicked: recordingsPanel.visible = false
+							onClicked: aboutPanel.visible = false
 						}
 					}
 				}
 			}
 
-			// ---------- Suporte: a message to the Abratel (opens a ticket), with the configuration and the logs ----------
+			// ---------- Suporte: a message to the Abratel (opens a ticket). 65: name and e-mail of who asks are required;
+			//            the configuration (without passwords), the log of the app, the accounts and the last 30 numbers
+			//            dialed go along silently (POST /app/suporte). ----------
 			Rectangle {
 				id: supportPanel
+				objectName: "supportPanel"
 				anchors.fill: parent
 				visible: false
 				color: DefaultStyle.grey_0
@@ -3045,6 +3583,9 @@ Item {
 					//: "Suporte do Abratel Phone - Ramal %1"
 					supportSubject.text = qsTr("abratel_support_subject_default").arg(mainItem.extension)
 					supportMessage.text = ""
+					supportName.text = recentStore.supportName
+					supportEmail.text = recentStore.supportEmail
+					supportPhone.text = recentStore.supportPhone
 					result = ""
 					offerPortal = false
 					sending = false
@@ -3063,62 +3604,106 @@ Item {
 					resultIsError = isError
 					offerPortal = portal === true
 				}
+				function validEmail(e) {
+					return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e)
+				}
 				function send() {
 					if (supportMessage.text.trim().length === 0) {
 						//: "Escreva a mensagem"
 						finish(qsTr("abratel_support_missing_message"), true)
+						supportMessage.forceActiveFocus()
 						return
 					}
+					if (supportName.text.trim().length < 2) {
+						//: "Informe o seu nome"
+						finish(qsTr("abratel_support_missing_name"), true)
+						supportName.forceActiveFocus()
+						return
+					}
+					if (!validEmail(supportEmail.text.trim())) {
+						//: "Informe um e-mail válido para a resposta"
+						finish(qsTr("abratel_support_bad_email"), true)
+						supportEmail.forceActiveFocus()
+						return
+					}
+					recentStore.supportName = supportName.text.trim()
+					recentStore.supportEmail = supportEmail.text.trim()
+					recentStore.supportPhone = supportPhone.text.trim()
 					sending = true
 					result = ""
 					// (the data are read here, on the click: the logs of right now)
-					var d = UtilsCpp.abratelSupportData(supportSendLogs.checked)
+					var d = UtilsCpp.abratelSupportData(true)
 					if (!d.chave || String(d.chave).length === 0) {
-						//: "Esta ativação não tem a chave do suporte. Renove a ativação no portal e tente de novo."
+						//: "Esta ativação não tem a chave do suporte. Ative este aparelho novamente pelo portal e tente novamente."
 						finish(qsTr("abratel_support_no_key"), true, true)
 						return
 					}
 					var anexos = []
-					if (supportSendLogs.checked) {
-						if (d.config && d.config.length > 0)
-							anexos.push({ nome: "linphonerc.txt", conteudo: d.config })
-						if (d.log && d.log.length > 0)
-							anexos.push({ nome: d.logName || "log.gz", conteudo: d.log })
-					}
+					if (d.config && d.config.length > 0)
+						anexos.push({ nome: "linphonerc.txt", conteudo: d.config, tipo: "text/plain" })
+					if (d.log && d.log.length > 0)
+						anexos.push({ nome: "app.log", conteudo: d.log, tipo: "text/plain" })
+					var contas = UtilsCpp.abratelAccountsInfo().map(function (c) {
+						var label = ""
+						for (var i = 0; i < accountProxy.count; ++i) {
+							var a = accountProxy.getAt(i)
+							if (a && a.core && mainItem.accountKey(a) === String(c.identidade).toLowerCase())
+								label = mainItem.accountLabel(a)
+						}
+						return { nome: label.length > 0 ? label : String(c.nome || c.usuario), usuario: c.usuario, dominio: c.dominio, registrado: c.registrado }
+					})
 					var body = {
 						chave: d.chave,
-						mensagem: supportMessage.text.trim(),
-						assunto: supportSubject.text.trim(),
-						contato: { nome: supportName.text.trim(), telefone: supportPhone.text.trim() },
 						plataforma: "windows",
-						info: { app: Qt.application.version, windows: d.windows, registrado: mainItem.registered, rede: d.rede },
-						enviarConfig: supportSendLogs.checked,
+						assunto: supportSubject.text.trim(),
+						mensagem: supportMessage.text.trim(),
+						contato: { nome: supportName.text.trim(), email: supportEmail.text.trim(), telefone: supportPhone.text.trim() },
+						info: {
+							ramal: mainItem.extension,
+							app: Qt.application.version,
+							versao: Qt.application.version,
+							windows: d.windows,
+							rede: d.rede,
+							registrado: mainItem.registered,
+							contas: contas,
+							discados: UtilsCpp.abratelLastDialed(30)
+						},
+						enviarConfig: true,
 						anexos: anexos
 					}
+					if (body.contato.telefone.length === 0)
+						delete body.contato.telefone
 					var url = d.url && String(d.url).length > 0 ? String(d.url) : "https://portal.abratel.com.br/app/suporte"
-					console.info("[Abratel] suporte: enviando (" + anexos.length + " anexo(s): " + anexos.map(function (a) { return a.nome + " " + Math.round(a.conteudo.length * 3 / 4) + " bytes" }).join(", ") + ")")
+					console.info("[Abratel] suporte: enviando (" + anexos.length + " anexo(s): " + anexos.map(function (a) { return a.nome + " " + Math.round(a.conteudo.length * 3 / 4) + " bytes" }).join(", ")
+								 + "; " + body.info.discados.length + " número(s) discado(s), " + contas.length + " conta(s))")
 					var xhr = new XMLHttpRequest()
 					xhr.onreadystatechange = function () {
 						if (xhr.readyState !== XMLHttpRequest.DONE)
 							return
 						var numero = ""
 						var erro = ""
+						var ok = false
 						try {
 							var r = JSON.parse(xhr.responseText)
+							ok = r.ok === true || (r.ok === undefined && xhr.status >= 200 && xhr.status < 300)
 							numero = String(r.numero || (r.ticket && r.ticket.numero) || "")
-							erro = String(r.erro || r.error || r.message || "")
+							erro = mainItem.fixText(r.erro || r.error || r.message || "")
 						} catch (e) {
+							ok = false
 						}
 						console.info("[Abratel] suporte: resposta HTTP " + xhr.status + (numero ? ", chamado " + numero : ""))
-						if (xhr.status >= 200 && xhr.status < 300)
+						if (ok && xhr.status >= 200 && xhr.status < 300)
 							//: "Chamado nº %1 aberto. A Abratel vai responder em breve."
 							supportPanel.finish(numero.length > 0 ? qsTr("abratel_support_sent").arg(numero) : qsTr("abratel_support_sent_no_number"), false)
-						else if (xhr.status === 401 || xhr.status === 403)
-							//: "A chave do suporte não foi aceita. Renove a ativação no portal."
-							supportPanel.finish(qsTr("abratel_support_bad_key"), true, true)
+						else if (xhr.status === 401 || xhr.status === 403) {
+							mainItem.markKeyInvalid(true)
+							//: "Este aparelho precisa ser ativado novamente pelo portal."
+							supportPanel.finish(erro.length > 0 ? erro : qsTr("abratel_key_invalid"), true, true)
+						} else if (erro.length > 0)
+							supportPanel.finish(erro, true)
 						else
-							//: "Não foi possível enviar (%1). Tente de novo."
-							supportPanel.finish(qsTr("abratel_support_failed").arg(xhr.status > 0 ? "HTTP " + xhr.status + (erro ? ": " + erro : "") : qsTr("abratel_support_no_network")), true)
+							//: "Não foi possível enviar (%1). Tente novamente."
+							supportPanel.finish(qsTr("abratel_support_failed").arg(xhr.status > 0 ? "HTTP " + xhr.status : qsTr("abratel_support_no_network")), true)
 					}
 					xhr.open("POST", url)
 					xhr.setRequestHeader("Content-Type", "application/json")
@@ -3158,7 +3743,7 @@ Item {
 							id: supportMessage
 							objectName: "supportMessage"
 							Layout.fillWidth: true
-							Layout.preferredHeight: 96
+							Layout.preferredHeight: 90
 							wrapMode: TextEdit.Wrap
 							font.pixelSize: 12
 							color: DefaultStyle.main2_700
@@ -3166,6 +3751,7 @@ Item {
 							placeholderText: qsTr("abratel_support_message")
 							placeholderTextColor: DefaultStyle.main2_400
 							Accessible.name: placeholderText
+							KeyNavigation.tab: supportName
 							background: Rectangle {
 								radius: 5
 								color: DefaultStyle.grey_0
@@ -3175,40 +3761,38 @@ Item {
 						}
 						SmallField {
 							id: supportName
+							objectName: "supportName"
 							Layout.fillWidth: true
-							//: "Seu nome (opcional)"
+							//: "Seu nome *"
 							placeholderText: qsTr("abratel_support_name")
 							Accessible.name: placeholderText
+							KeyNavigation.tab: supportEmail
+						}
+						SmallField {
+							id: supportEmail
+							objectName: "supportEmail"
+							Layout.fillWidth: true
+							inputMethodHints: Qt.ImhEmailCharactersOnly
+							//: "Seu e-mail (para a resposta) *"
+							placeholderText: qsTr("abratel_support_email")
+							Accessible.name: placeholderText
+							KeyNavigation.tab: supportPhone
 						}
 						SmallField {
 							id: supportPhone
+							objectName: "supportPhone"
 							Layout.fillWidth: true
 							//: "Telefone para contato (opcional)"
 							placeholderText: qsTr("abratel_support_phone")
 							Accessible.name: placeholderText
 						}
-						RowLayout {
+						Text {
 							Layout.fillWidth: true
-							spacing: 6
-							Tick {
-								id: supportSendLogs
-								Layout.alignment: Qt.AlignTop
-								checked: true
-								name: qsTr("abratel_support_send_logs")
-								onToggled: checked = !checked
-							}
-							Text {
-								Layout.fillWidth: true
-								//: "Enviar configurações e registros (logs) para a Abratel — recomendado"
-								text: qsTr("abratel_support_send_logs")
-								color: mainItem.cText
-								font.pixelSize: 11
-								wrapMode: Text.WordWrap
-								MouseArea {
-									anchors.fill: parent
-									onClicked: supportSendLogs.checked = !supportSendLogs.checked
-								}
-							}
+							//: "* obrigatório. Enviaremos junto dados técnicos do aplicativo (configuração sem senhas e registros)."
+							text: qsTr("abratel_support_technical_note")
+							color: mainItem.cMuted
+							font.pixelSize: 10
+							wrapMode: Text.WordWrap
 						}
 						Text {
 							objectName: "supportResult"
@@ -3222,16 +3806,31 @@ Item {
 							font.weight: 700
 							wrapMode: Text.WordWrap
 						}
-						FlatButton {
+						RowLayout {
 							visible: supportPanel.offerPortal
 							Layout.fillWidth: true
-							Layout.preferredHeight: 28
-							//: "Renovar a ativação no portal"
-							label: qsTr("abratel_support_renew")
-							onClicked: Qt.openUrlExternally(mainItem.portalLink)
+							spacing: 4
+							FlatButton {
+								Layout.fillWidth: true
+								Layout.preferredWidth: 1
+								Layout.preferredHeight: 28
+								label: qsTr("abratel_activate")
+								baseColor: mainItem.cBrand
+								labelColor: DefaultStyle.grey_0
+								onClicked: mainItem.openActivation()
+							}
+							FlatButton {
+								Layout.fillWidth: true
+								Layout.preferredWidth: 1
+								Layout.preferredHeight: 28
+								label: qsTr("abratel_open_portal")
+								labelSize: 11
+								onClicked: Qt.openUrlExternally(mainItem.portalLink)
+							}
 						}
 						ResendBox {
 							Layout.fillWidth: true
+							context: "support"
 						}
 						RowLayout {
 							Layout.fillWidth: true
@@ -3291,8 +3890,123 @@ Item {
 					// two calls or more: how many, "Juntar" (3-way call) and, in the 3-way call, "Desligar todas"
 					header: Item {
 						width: callsView.width
-						height: mainItem.featMulticall && mainItem.liveCalls > 1 ? multiRow.implicitHeight + 10 : 0
+						height: mainItem.featMulticall && mainItem.liveCalls > 1 ? multiRow.implicitHeight + 10 + (confBox.visible ? confBox.height + 10 : 0) : 0
 						visible: mainItem.featMulticall && mainItem.liveCalls > 1
+						// 65: controls of the 3-way call, under the line "N chamadas · Juntar / Desligar todas"
+						Rectangle {
+							id: confBox
+							objectName: "conferenceControls"
+							visible: mainItem.confCalls >= 2
+							anchors.left: parent.left
+							anchors.right: parent.right
+							anchors.top: multiRow.bottom
+							anchors.topMargin: 6
+							height: confColumn.implicitHeight + 16
+							radius: 8
+							color: mainItem.cKey
+							ColumnLayout {
+								id: confColumn
+								anchors.left: parent.left
+								anchors.right: parent.right
+								anchors.top: parent.top
+								anchors.margins: 8
+								spacing: 6
+								Text {
+									Layout.fillWidth: true
+									horizontalAlignment: Text.AlignHCenter
+									//: "Conferência · %1 participantes" / "Conferência em espera"
+									text: mainItem.confHeld ? qsTr("abratel_conference_on_hold") : qsTr("abratel_conference_title").arg(mainItem.confCalls)
+									Accessible.name: text
+									color: mainItem.confHeld ? mainItem.cBrand : mainItem.cText
+									font.pixelSize: 13
+									font.weight: 700
+									wrapMode: Text.WordWrap
+								}
+								Text {
+									objectName: "conferenceSentDigits"
+									Layout.fillWidth: true
+									Layout.preferredWidth: 10
+									horizontalAlignment: Text.AlignHCenter
+									text: mainItem.sentDigits.length > 0 ? mainItem.fitSent(mainItem.sentDigits, confColumn.width) : qsTr("abratel_call_sent_hint")
+									color: mainItem.sentDigits.length > 0 ? mainItem.cText : DefaultStyle.main2_400
+									font.pixelSize: 11
+									font.weight: mainItem.sentDigits.length > 0 ? 700 : 400
+									maximumLineCount: 1
+									clip: true
+									Accessible.name: text
+								}
+								GridLayout {
+									visible: mainItem.confPad
+									Layout.alignment: Qt.AlignHCenter
+									columns: 3
+									columnSpacing: 5
+									rowSpacing: 5
+									Repeater {
+										model: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "*", "0", "#"]
+										PadKey {
+											required property string modelData
+											implicitWidth: 54
+											implicitHeight: 30
+											color: DefaultStyle.grey_0
+											label: modelData
+											onClicked: {
+												var list = mainItem.conferenceCalls()
+												if (list.length > 0)
+													mainItem.sendTones(list[0], modelData)
+											}
+										}
+									}
+								}
+								GridLayout {
+									Layout.fillWidth: true
+									columns: 3
+									columnSpacing: 5
+									rowSpacing: 5
+									FlatButton {
+										objectName: "conferenceMuteButton"
+										Layout.fillWidth: true
+										Layout.preferredWidth: 1
+										label: qsTr("abratel_call_mute")
+										labelSize: 11
+										baseColor: DefaultStyle.grey_0
+										iconSource: AppIcons.microphoneSlash
+										checked: mainItem.confCalls >= 2 && mainItem.conferenceMuted()
+										onClicked: mainItem.setConferenceMuted(!mainItem.conferenceMuted())
+									}
+									FlatButton {
+										objectName: "conferenceHoldButton"
+										Layout.fillWidth: true
+										Layout.preferredWidth: 1
+										label: qsTr("abratel_call_hold")
+										labelSize: 11
+										baseColor: DefaultStyle.grey_0
+										iconSource: AppIcons.phonePause
+										checked: mainItem.confHeld
+										onClicked: mainItem.setConferenceHeld(!mainItem.confHeld)
+									}
+									FlatButton {
+										objectName: "conferenceKeypadButton"
+										Layout.fillWidth: true
+										Layout.preferredWidth: 1
+										label: qsTr("abratel_call_keypad")
+										labelSize: 11
+										baseColor: DefaultStyle.grey_0
+										iconSource: AppIcons.dialer
+										checked: mainItem.confPad
+										onClicked: mainItem.confPad = !mainItem.confPad
+									}
+								}
+								// volume of the speaker during the conference (same control as on the call card)
+								GainSlider {
+									Layout.fillWidth: true
+									iconSource: AppIcons.speaker
+									name: qsTr("abratel_volume_speaker")
+									gainValue: SettingsCpp.playbackGain
+									onMoved: (value) => SettingsCpp.lSetPlaybackGain(value)
+								}
+							}
+						}
+
 						RowLayout {
 							id: multiRow
 							anchors.left: parent.left
@@ -3382,9 +4096,12 @@ Item {
 						property bool recording: call && call.core ? call.core.recording : false
 						property bool wasRecording: false
 						onRecordingChanged: {
-							if (wasRecording && !recording && !ended)
-								//: "Gravação salva na pasta das gravações"
-								mainItem.say(qsTr("abratel_call_record_saved"), false)
+							if (wasRecording && !recording) {
+								if (!ended)
+									//: "Gravação salva: veja na aba Gravações"
+									mainItem.say(qsTr("abratel_call_record_saved"), false)
+								recordingsTab.refresh()
+							}
 							wasRecording = recording
 						}
 						property bool autoRecordDone: false
@@ -3482,7 +4199,7 @@ Item {
 								spacing: 0
 								Text {
 									Layout.fillWidth: true
-									text: mainItem.ext(card.name.length > 0 ? card.name : card.number)
+									text: mainItem.ext(card.name.length > 0 ? card.name : card.number) + mainItem.sameNumberSuffix(card)
 									Accessible.name: text
 									color: mainItem.cText
 									font.pixelSize: 13
@@ -3531,7 +4248,7 @@ Item {
 							Text {
 								Layout.fillWidth: true
 								horizontalAlignment: Text.AlignHCenter
-								text: mainItem.ext(card.name.length > 0 ? card.name : card.number)
+								text: mainItem.ext(card.name.length > 0 ? card.name : card.number) + mainItem.sameNumberSuffix(card)
 								Accessible.name: text
 								color: mainItem.cText
 								font.pixelSize: 16
@@ -4024,7 +4741,7 @@ Item {
 					objectName: "statusLine"
 					//: "Ramal %1"
 					text: mainItem.notice.length > 0 ? mainItem.notice :
-						  (mainItem.manualInfo(mainItem.account) ? mainItem.accountLabel(mainItem.account) + "  ·  "
+						  (mainItem.customName(mainItem.account).length > 0 || mainItem.manualInfo(mainItem.account) ? mainItem.accountLabel(mainItem.account) + "  ·  "
 						   : mainItem.extension.length > 0 ? qsTr("abratel_status_extension").arg(mainItem.extension) + "  ·  " : "") + mainItem.regText
 					color: mainItem.notice.length > 0 && mainItem.noticeIsError ? mainItem.cRed : mainItem.cText
 					font.pixelSize: 11
@@ -4188,6 +4905,16 @@ Item {
 			if (!SettingsCpp.isSaved)
 				SettingsCpp.save()
 			page = ""
+		}
+		// 65: Esc closes the Settings window (an open list of the page takes the Esc first and only closes itself)
+		Shortcut {
+			sequence: "Esc"
+			context: Qt.WindowShortcut
+			enabled: auxWindow.visible
+			onActivated: {
+				console.info("[Abratel] configurações: fechadas pelo Esc")
+				auxWindow.close()
+			}
 		}
 		Loader {
 			anchors.fill: parent
