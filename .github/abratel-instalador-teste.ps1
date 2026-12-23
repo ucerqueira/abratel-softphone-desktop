@@ -37,6 +37,10 @@ public class WI {
   [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc f, IntPtr l);
   [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr p, EnumProc f, IntPtr l);
   public static string Text(IntPtr h) { var s = new System.Text.StringBuilder(512); GetWindowText(h, s, 512); return s.ToString(); }
+  // texto de um campo de edicao (WM_GETTEXT) e estado de uma caixa de marcar (BM_GETCHECK)
+  [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "SendMessageW")] static extern IntPtr SendMessageText(IntPtr h, uint msg, IntPtr w, System.Text.StringBuilder l);
+  public static string EditText(IntPtr h) { var s = new System.Text.StringBuilder(512); SendMessageText(h, 0x000D, (IntPtr)512, s); return s.ToString(); }
+  public static bool Checked(IntPtr h) { return SendMessage(h, 0x00F0, IntPtr.Zero, IntPtr.Zero) == (IntPtr)1; }
   public static string Class(IntPtr h) { var s = new System.Text.StringBuilder(256); GetClassName(h, s, 256); return s.ToString(); }
   // janelas de primeiro nivel, visiveis, de um processo
   public static IntPtr[] Tops(int pid) {
@@ -150,6 +154,23 @@ $atalhosAntes = Atalhos
 "antes: codecs no linphonerc: $(OpusLigado $rc)"
 Check ([bool](AppRodando)) "versao anterior ($vAntiga) aberta, com a conta de teste"
 
+# 68: o que uma instalacao antiga deixava: a pasta do Menu Iniciar com a versao no nome ("Abratel Phone 6.2.5.4") e esse
+# nome lembrado no registro ("Start Menu Folder"), que a pagina "Start Menu" do instalador trazia preenchido
+function PastasMenu {
+  @("$env:ProgramData\Microsoft\Windows\Start Menu\Programs", "$env:APPDATA\Microsoft\Windows\Start Menu\Programs") |
+    ForEach-Object { Get-ChildItem $_ -Directory -Filter 'Abratel Phone*' -ErrorAction SilentlyContinue } | ForEach-Object { $_.Name }
+}
+function AtalhoDesktop {
+  @("$env:PUBLIC\Desktop\Abratel Phone.lnk", "$env:USERPROFILE\Desktop\Abratel Phone.lnk") | Where-Object { Test-Path $_ } | Select-Object -First 1
+}
+"Menu Iniciar com a versao anterior: $((PastasMenu) -join ' | ')"
+$velha = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Abratel Phone 6.2.5.4"
+New-Item -ItemType Directory -Force $velha | Out-Null
+Set-Content -Path (Join-Path $velha 'Abratel Phone.lnk') -Value 'atalho velho de teste'
+foreach ($view in '/reg:32', '/reg:64') { & reg.exe add 'HKLM\SOFTWARE\Abratel\Abratel Phone' /v 'Start Menu Folder' /t REG_SZ /d 'Abratel Phone 6.2.5.4' /f $view | Out-Null }
+"Menu Iniciar antes do instalador novo (com a pasta velha de teste): $((PastasMenu) -join ' | ')"
+"atalho na Area de Trabalho antes: $(AtalhoDesktop)"
+
 # 2) instalador novo, em silencio, com o app aberto
 "--- instalador novo em silencio (/S), app aberto"
 $t0 = Get-Date
@@ -172,6 +193,12 @@ Check ($cod -match '(?i)opus=1') "Opus religado na atualizacao a partir da versa
 "log do app: $(UltimaLinhaDoLog 'Abratel: audio codecs offered')"
 $sobra = SobrouInstalador
 Check (-not $sobra) "nenhum instalador / desinstalador ficou aberto esperando resposta $sobra"
+$pm = @(PastasMenu)
+"Menu Iniciar depois do instalador silencioso: $($pm -join ' | ')"
+Check (($pm -contains 'Abratel Phone') -and -not ($pm | Where-Object { $_ -match '^Abratel Phone \d' })) "Menu Iniciar (silencioso): so a pasta 'Abratel Phone', sem versao; pastas antigas com versao removidas ($($pm -join ' | '))"
+"atalho na Area de Trabalho depois do instalador silencioso (atualizacao; antes nao havia): $(AtalhoDesktop)"
+# a pagina "Start Menu" do instalador com telas nao pode trazer a pasta lembrada com versao
+foreach ($view in '/reg:32', '/reg:64') { & reg.exe add 'HKLM\SOFTWARE\Abratel\Abratel Phone' /v 'Start Menu Folder' /t REG_SZ /d 'Abratel Phone 6.2.5.4' /f $view | Out-Null }
 
 # 3) instalador novo COM as telas, de novo com o app aberto (agora por cima da propria versao nova)
 "--- instalador novo com as telas, app aberto"
@@ -181,6 +208,7 @@ $app = AppRodando
 if ($app) { $app.Refresh(); [WI]::ShowWindow($app.MainWindowHandle, 6) | Out-Null; Start-Sleep 1 }
 $i = Start-Process $NovoInstalador -PassThru
 $pagina = 0; $perguntas = @(); $inicio = Get-Date; $diag = 0; $semBotao = 0; $diag2 = 0
+$pastaProposta = ''; $opDesktop = ''
 $avancar = 'Next >', 'I Agree', 'Install', 'Finish'
 $pergunta = 'OK', 'Yes', 'No', 'Retry', 'Abort', 'Ignore'
 # as janelas do instalador sao controles comuns do Windows (NSIS): acha-se o botao pelo texto e clica-se com BM_CLICK
@@ -198,6 +226,10 @@ while (-not $i.HasExited -and ((Get-Date) - $inicio).TotalSeconds -lt 420) {
       if (-not $temAvancar -and $pergunta -contains $n) { $achou = $b; $janela = $t; $nome = $n; $ehPergunta = $true; break }
     }
     if ($achou -ne [IntPtr]::Zero) {
+      # (68) pagina "Start Menu": o campo com a pasta proposta
+      foreach ($ed in @($kids | Where-Object { [WI]::Class($_) -eq 'Edit' })) { $te = [WI]::EditText($ed); if ($te -match 'Abratel Phone') { $pastaProposta = $te } }
+      # (68) ultima pagina: a opcao do atalho na Area de Trabalho (caixa de marcar)
+      foreach ($bt in $botoes) { $tb = ([WI]::Text($bt) -replace '&', ''); if ($tb -match 'Desktop') { $opDesktop = "$tb [marcada=$([WI]::Checked($bt))]" } }
       $textos = @($kids | Where-Object { [WI]::Class($_) -match 'Static|RichEdit' } | ForEach-Object { ([WI]::Text($_) -replace '\s+', ' ').Trim() } | Where-Object { $_.Length -gt 3 } | Select-Object -First 3)
       break
     }
@@ -248,6 +280,11 @@ FotoDoApp 'A4-depois-do-instalador-com-telas'
 Check ((Conta $rc) -eq $contaAntes) "conta mantida: $(Conta $rc)"
 Check ((Atalhos) -eq $atalhosAntes) "atalhos e contatos do usuario mantidos"
 Check ((OpusLigado $rc) -match '(?i)opus=1') "Opus continua ligado: $(OpusLigado $rc)"
+# 68: Menu Iniciar sempre "Abratel Phone" (a pagina nao traz a pasta com versao lembrada) e atalho na Area de Trabalho
+$pm = @(PastasMenu)
+Check ($pastaProposta -eq 'Abratel Phone' -and ($pm -contains 'Abratel Phone') -and -not ($pm | Where-Object { $_ -match '^Abratel Phone \d' })) "Menu Iniciar: a pagina do instalador propoe 'Abratel Phone' (proposto: '$pastaProposta') e so essa pasta existe ($($pm -join ' | '))"
+$lnk = AtalhoDesktop
+Check ($opDesktop -match 'marcada=True' -and [bool]$lnk) "atalho na Area de Trabalho: opcao marcada por padrao na ultima pagina ($opDesktop) e atalho criado ($lnk)"
 
 # 4) 65: link de ativacao proprio "abratelphone-config:" registrado pelo instalador (nao o "linphone-config:"): o Windows
 #    abre o exe instalado com o link, e o app que ja esta aberto recebe o link (instancia unica). Usa um endereco que
@@ -265,6 +302,56 @@ $recusado = UltimaLinhaDoLog 'Abratel: activation link refused'
 $depois = @(Get-Process abratel-softphone -ErrorAction SilentlyContinue).Count
 FotoDoApp 'A5-depois-do-link-abratelphone-config'
 Check ($cmd -match 'abratel-softphone\.exe' -and $cmd -match '%1' -and $recebido -match 'example\.invalid' -and $recusado -match 'example\.invalid' -and $depois -eq $antes) "link abratelphone-config: registrado ($cmd), abre o app ja aberto (instancias $antes -> $depois), que recebe o link e recusa endereco fora da Abratel :: $recebido"
+
+# 5) 68: ATIVACAO pelo link, de verdade (servidor de mentira: GET /app/sp/<token> entrega um XML com mais uma conta, e
+#    cada token so uma vez). O app e aberto por este teste com ABRATEL_CI_ATIVACAO=1, que o deixa seguir um link para
+#    http://127.0.0.1 (fora do teste so vale https://*.abratel.com.br).
+function LogFake($padrao) { @(Select-String -Path shots\sip-fake-instalador.log -Pattern $padrao -ErrorAction SilentlyContinue | ForEach-Object { $_.Line }) }
+function LinhasDoLog($padrao) {
+  @(Get-ChildItem "$env:LOCALAPPDATA\abratel-softphone" -Recurse -Filter *.log -ErrorAction SilentlyContinue | Sort-Object LastWriteTime |
+    ForEach-Object { Select-String -Path $_.FullName -Pattern $padrao -ErrorAction SilentlyContinue } | ForEach-Object { $_.Line })
+}
+Get-Process abratel-softphone -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+Start-Sleep 3
+$env:ABRATEL_CI_ATIVACAO = '1'
+Start-Process (InstaladoExe).FullName | Out-Null
+Start-Sleep 35
+FotoDoApp 'A6-antes-da-ativacao'
+# 5a) app ABERTO: o link chega pela segunda instancia e a ativacao acontece (antes: nada acontecia)
+$antes = @(Get-Process abratel-softphone -ErrorAction SilentlyContinue).Count
+try { Start-Process 'abratelphone-config:http://127.0.0.1:5067/app/sp/ci-aberto' } catch { "abrir o link falhou: $_" }
+Start-Sleep 2; FotoDoApp 'A6a-ativando'
+Start-Sleep 28
+FotoDoApp 'A6b-depois-do-link-com-o-app-aberto'
+$buscas = LogFake 'ATIVACAO GET /app/sp/ci-aberto '
+$reg = LogFake 'REGISTER de 931, expires=[1-9]'
+$depois = @(Get-Process abratel-softphone -ErrorAction SilentlyContinue).Count
+"ativacao (app aberto): $($buscas -join ' || ')"
+"log do app: $((LinhasDoLog 'Abratel: activation') | Select-Object -Last 6 | ForEach-Object { $_ -replace '^.*(MESSAGE|WARNING) ', '' }) "
+Check ($buscas.Count -eq 1 -and $buscas[0] -match '-> 200' -and $reg.Count -ge 1 -and $depois -eq $antes) "link de ativacao com o app aberto: baixado UMA vez ($($buscas.Count) busca(s)), conta nova registrada (REGISTER do 931: $($reg.Count)), sem segunda janela (instancias $antes -> $depois); contas: $(Conta $rc)"
+# 5b) link ja usado (410): mensagem clara, nada de "http error"; o link morto nao fica guardado
+try { Start-Process 'abratelphone-config:http://127.0.0.1:5067/app/sp/ci-usado' } catch { "abrir o link falhou: $_" }
+Start-Sleep 6; FotoDoApp 'A7-link-ja-usado'
+Start-Sleep 14
+$b410 = LogFake 'ATIVACAO GET /app/sp/ci-usado '
+$msg = (LinhasDoLog 'Abratel: activation failed') | Select-Object -Last 1
+$guardado = Select-String -Path $rc -Pattern '^config-uri=' -ErrorAction SilentlyContinue
+Check ($b410.Count -eq 1 -and $b410[0] -match '-> 410' -and $msg -match 'http error' -and $msg -match '(foi usado ou venceu|already been used)' -and -not $guardado -and [bool](AppRodando)) "link de ativacao ja usado (410): buscado uma vez, o app mostra 'Este link ja foi usado ou venceu...' e esquece o link ($($msg -replace '^.*WARNING ', ''))"
+# 5c) app FECHADO: o link abre o app e ativa, tambem com uma busca so
+Get-Process abratel-softphone -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+Start-Sleep 4
+try { Start-Process 'abratelphone-config:http://127.0.0.1:5067/app/sp/ci-fechado' } catch { "abrir o link falhou: $_" }
+Start-Sleep 50
+FotoDoApp 'A8-depois-do-link-com-o-app-fechado'
+$buscasF = LogFake 'ATIVACAO GET /app/sp/ci-fechado '
+$regF = LogFake 'REGISTER de 932, expires=[1-9]'
+"ativacao (app fechado): $($buscasF -join ' || ')"
+Check ($buscasF.Count -eq 1 -and $buscasF[0] -match '-> 200' -and $regF.Count -ge 1 -and @(Get-Process abratel-softphone -ErrorAction SilentlyContinue).Count -eq 1) "link de ativacao com o app fechado: abre o app, baixado UMA vez ($($buscasF.Count) busca(s)) e a conta nova registra (REGISTER do 932: $($regF.Count)); contas: $(Conta $rc)"
+$aa = Select-String -Path $rc -Pattern '^auto_answer=1' -ErrorAction SilentlyContinue
+Check (-not $aa) "atender sozinho continua desligado depois de instalar, atualizar e ativar duas contas (auto_answer=1 no linphonerc: $([bool]$aa))"
+$total = LogFake 'ATIVACAO GET '
+"todas as buscas de ativacao no servidor: $($total.Count)"
+$total | ForEach-Object { "   $_" }
 
 Get-Process abratel-softphone -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 Stop-Process -Id $srv.Id -Force -ErrorAction SilentlyContinue

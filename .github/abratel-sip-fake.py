@@ -27,6 +27,12 @@ Tambem (6.2.5.9):
                       mostrar "novamente" e o aviso de ativar de novo em Contas)
 (65) POST /app/suporte confere tambem contato.nome / contato.email, info.discados, info.contas e o anexo app.log.
 (65) Duas chamadas ao MESMO numero ao mesmo tempo: a segunda ganha outra porta RTP (teste da conferencia "Juntar").
+(68) 4910  Opus + PCMU na resposta, e o servidor MANDA PCMU (o app transmite Opus): codec assimetrico, como o PABX faz.
+(68) O audio PCMU que chega do app e decodificado e o TOM e medido (cruzamentos por zero): numa conferencia o app
+     repassa a uma chamada o tom de 400 Hz que a outra manda; se sair em outra frequencia, a voz sairia "de helio".
+     Linhas "TOM recebido ..." e GET /audio (JSON por porta).
+(68) GET /app/sp/<token>  link de ativacao de mentira: XML de provisionamento com uma conta a mais (ramal 93N no
+     slot N); cada token so e entregue UMA vez (a segunda busca leva 410, e conta); "ci-usado..." sempre 410.
   GET  /ligar?de=N    o servidor LIGA para o ramal 928 (INVITE para o Contact do REGISTER) e mostra a resposta do app
                       (180 = chamada em espera aceita; 486 = ocupado, chamada em espera desligada).
 """
@@ -75,6 +81,18 @@ primeiro_get = [0.0]
 
 
 SENHA_SEMEADA = "SegredoCI123"
+ativacoes = {}  # token do link de ativacao -> quantas vezes foi buscado
+XML_ATIVACAO = """<?xml version="1.0" encoding="UTF-8"?>
+<config xmlns="http://www.linphone.org/xsds/lpconfig.xsd" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.linphone.org/xsds/lpconfig.xsd lpconfig.xsd">
+  <section name="proxy_@N@" overwrite="true">
+    <entry name="reg_proxy" overwrite="true">&lt;sip:127.0.0.1:5066;transport=udp&gt;</entry>
+    <entry name="reg_identity" overwrite="true">"Ativado CI @N@" &lt;sip:93@N@@127.0.0.1&gt;</entry>
+    <entry name="reg_expires" overwrite="true">3600</entry>
+    <entry name="reg_sendregister" overwrite="true">1</entry>
+    <entry name="publish" overwrite="true">0</entry>
+  </section>
+</config>
+"""
 
 
 class Contatos(http.server.BaseHTTPRequestHandler):
@@ -142,6 +160,34 @@ class Contatos(http.server.BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
+        if self.path.startswith("/audio"):
+            body = json.dumps({str(p): {"destino": st.get("destino"), "modo": st.get("modo"), "hz": tom_hz(st), "pcmu": st["audio"].get(0, 0)}
+                               for p, st in list(estado.items())}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if self.path.startswith("/app/sp/"):
+            token = self.path[len("/app/sp/"):].split("?")[0]
+            ativacoes[token] = ativacoes.get(token, 0) + 1
+            n = ativacoes[token]
+            if token.startswith("ci-usado") or n > 1:
+                body = json.dumps({"erro": "link ja usado ou vencido"}).encode()
+                self.send_response(410)
+                self.send_header("Content-Type", "application/json")
+                print(time.strftime("%H:%M:%S"), "ATIVACAO GET /app/sp/%s -> 410 (busca numero %d deste link) UA=%s" % (token, n, self.headers.get("User-Agent")), flush=True)
+            else:
+                slot = len([t for t in ativacoes if not t.startswith("ci-usado")])
+                body = XML_ATIVACAO.replace("@N@", str(slot)).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/xml")
+                print(time.strftime("%H:%M:%S"), "ATIVACAO GET /app/sp/%s -> 200 (busca numero 1, conta 93%d no slot %d) UA=%s" % (token, slot, slot, self.headers.get("User-Agent")), flush=True)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if self.path.startswith("/ligar"):
             de = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("de", ["5550"])[0]
             ok = ligar_para_o_app(de)
@@ -173,6 +219,7 @@ MODOS = {  # numero discado -> (nome, porta RTP)
     "4801": ("opus+tev8000-pt101", 40006),
     "4005": ("pcmu-2a-chamada", 40008),
     "4006": ("pcmu-3a-chamada", 40010),
+    "4910": ("opus+assim", 40012),
 }
 PADRAO = ("pcmu+tev8000", 40000)
 TECLAS = "0123456789*#ABCD"
@@ -212,6 +259,46 @@ def rtp_listener(port):
                 st["duracoes"].append(dur)
         else:
             st["audio"][pt] = st["audio"].get(pt, 0) + 1
+            if pt == 0:
+                # (68) PCMU do app: guarda o ultimo segundo decodificado para medir o tom
+                am = st.setdefault("amostras", [])
+                am.extend(ULAW_LIN[b] for b in data[12:])
+                if len(am) > 8000:
+                    del am[:len(am) - 8000]
+                if st["audio"][0] % 250 == 0:
+                    print(time.strftime("%H:%M:%S"), "TOM recebido do app [%s destino=%s porta %d]: ~%s Hz (PCMU, ultimo segundo)" % (
+                        st["modo"], st["destino"], port, tom_hz(st)), flush=True)
+
+
+def _ulaw_lin(u):
+    u = ~u & 0xFF
+    t = (((u & 0x0F) << 3) + 0x84) << ((u & 0x70) >> 4)
+    return (0x84 - t) if (u & 0x80) else (t - 0x84)
+
+
+ULAW_LIN = [_ulaw_lin(i) for i in range(256)]
+
+
+def tom_hz(st):
+    """Frequencia do tom no ultimo segundo de PCMU recebido (cruzamentos por zero); 0 = silencio / sem audio."""
+    am = list(st.get("amostras") or [])
+    if len(am) < 4000:
+        return 0
+    pico = max(abs(x) for x in am)
+    if pico < 300:
+        return 0
+    lim = pico * 0.15
+    cruz, sinal = 0, 0
+    for x in am:
+        if x > lim and sinal <= 0:
+            if sinal < 0:
+                cruz += 1
+            sinal = 1
+        elif x < -lim and sinal >= 0:
+            if sinal > 0:
+                cruz += 1
+            sinal = -1
+    return int(round(cruz / 2.0 / (len(am) / 8000.0)))
 
 
 for _modo, _porta in list(MODOS.values()) + [PADRAO]:
@@ -319,6 +406,7 @@ def resumo(call_id):
     if st is None or st["call_id"] != call_id:
         return
     audio = ", ".join("PT %d x %d" % (k, v) for k, v in sorted(st["audio"].items())) or "nenhum"
+    audio += " (tom PCMU ~%d Hz)" % tom_hz(st)
     print(time.strftime("%H:%M:%S"), "RESUMO [%s] destino=%s resposta=%s/%s; audio recebido: %s; teclas RFC2833=%s; duracao dos eventos (campo do pacote final)=%s" % (
         st["modo"], st["destino"], st["codec"], st["tev_nome"], audio, "".join(st["teclas"]) or "nenhuma",
         ",".join(str(d) for d in st["duracoes"][:8]) or "-"), flush=True)
@@ -393,12 +481,16 @@ def answer_invite(addr, lines, text, first):
             porta_app = int(l.split()[1])
     if porta_app:
         st["dest"] = (ip_app, porta_app)
-    if novo and not modo.startswith("opus"):
+    if novo and (not modo.startswith("opus") or modo == "opus+assim"):
         threading.Thread(target=rtp_sender, args=(porta, st), daemon=True).start()
     if modo.startswith("opus"):
         cod = pt_de("opus/48000")
         codec, linhas = "opus/48000/2", ["a=rtpmap:%d opus/48000/2" % cod, "a=fmtp:%d useinbandfec=1" % cod]
-        if modo == "opus+tev48000":
+        if modo == "opus+assim":
+            # (68) Opus e PCMU aceitos; o app transmite Opus (o primeiro) e este servidor manda PCMU
+            codec, linhas = "opus/48000/2 + PCMU/8000 (assimetrico)", linhas + ["a=rtpmap:0 PCMU/8000"]
+            tev, tev_nome = pt_de("telephone-event/8000"), "telephone-event/8000"
+        elif modo == "opus+tev48000":
             tev, tev_nome = pt_de("telephone-event/48000"), "telephone-event/48000"
         elif modo == "opus+tev8000":
             tev, tev_nome = pt_de("telephone-event/8000"), "telephone-event/8000"
@@ -411,8 +503,9 @@ def answer_invite(addr, lines, text, first):
         print("   A OFERTA NAO TEM %s" % tev_nome, flush=True)
         tev = 101
     st.update(tev_pt=tev, tev_nome=tev_nome, codec=codec)
+    pts = "%d 0 %d" % (cod, tev) if modo == "opus+assim" else "%d %d" % (cod, tev)
     sdp = "\r\n".join(["v=0", "o=ci 1 1 IN IP4 127.0.0.1", "s=-", "c=IN IP4 127.0.0.1", "t=0 0",
-                        "m=audio %d RTP/AVP %d %d" % (porta, cod, tev)] + linhas + ["a=rtpmap:%d %s" % (tev, tev_nome)]) + "\r\n"
+                        "m=audio %d RTP/AVP %s" % (porta, pts)] + linhas + ["a=rtpmap:%d %s" % (tev, tev_nome)]) + "\r\n"
     if novo:
         print("   resposta [%s]: m=audio %d RTP/AVP %d %d | %s | a=rtpmap:%d %s" % (modo, porta, cod, tev, linhas[0], tev, tev_nome), flush=True)
     time.sleep(2.5)

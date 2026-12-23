@@ -25,6 +25,8 @@ env:
   # pedacos novos do 6.2.5.9 desligados no teste (separados por virgula): meters, quality, multicall, tabtimer, anim.
   # Vao para o linphonerc semeado como [abratel] feat_<nome>=0; as conferencias deles viram PULADO.
   ABRATEL_FEATS_OFF: ''
+  # 68, so nesta execucao: SEM o ajuste 2 do SDK (taxa de entrada na conferencia), para medir o "antes" no teste do tom
+  ABRATEL_SDK_PULAR: '2'
 
 jobs:
   windows:
@@ -212,7 +214,7 @@ jobs:
       - name: Teste de fumaca (telas)
         if: success()
         continue-on-error: true
-        timeout-minutes: 35
+        timeout-minutes: 42
         run: |
           $ErrorActionPreference = 'Continue'
           $stage = Get-ChildItem "$env:BUILD_DIR\_CPack_Packages\win64\NSIS" -Directory | Select-Object -First 1
@@ -406,6 +408,13 @@ jobs:
             Add-Content -Path shots\conferencia.txt -Value $linha -Encoding UTF8
           }
           # ultima linha do log do app (arquivo em %LOCALAPPDATA%) que casa com o padrao
+          # (68) tom do audio PCMU que o app manda em cada chamada em curso, medido pelo servidor de mentira
+          function Tons {
+            try {
+              $j = (Invoke-WebRequest -UseBasicParsing 'http://127.0.0.1:5067/audio' -TimeoutSec 5).Content | ConvertFrom-Json
+              return @($j.PSObject.Properties | ForEach-Object { $_.Value })
+            } catch { Write-Host "tons: $_"; return @() }
+          }
           function LogDoApp($padrao) {
             $l = Get-ChildItem "$env:LOCALAPPDATA\abratel-softphone" -Recurse -Filter *.log -ErrorAction SilentlyContinue | Sort-Object LastWriteTime |
                  ForEach-Object { Select-String -Path $_.FullName -Pattern $padrao -ErrorAction SilentlyContinue } | Select-Object -Last 1
@@ -473,6 +482,19 @@ jobs:
               "janela: $($r.L),$($r.T) - $($r.R),$($r.B)  ($($r.R - $r.L) x $($r.B - $r.T))"
               Check (($r.R - $r.L) -lt 300) "janela: abre mais estreita que antes (6.2.5.8 = 320 + bordas): $($r.R - $r.L) px de largura"
               $h = $p.MainWindowHandle
+              # 68: dica de fixar na barra de tarefas: aparece UMA vez, na primeira tela principal, e some no "Entendi"
+              Shot '3a-dica-fixar-na-barra' $p
+              $dica = UiaHas $p 'Para fixar na barra de tarefas*'
+              Btn $p 'Entendi' 0 0 | Out-Null; Start-Sleep 2
+              Check ([bool]$dica -and -not (UiaHas $p 'Para fixar na barra de tarefas*')) "dica de fixar: aparece na primeira abertura e some no Entendi ($dica)"
+              # 68: Atender sozinho comeca DESLIGADO; ligado fica verde com a marca e o texto "ligado"; desliga de novo
+              $aaIni = (Select-String -Path $rc.FullName -Pattern '^auto_answer=1' -ErrorAction SilentlyContinue)
+              $aaOff = [bool](UiaFind $p 'Atender sozinho' 'Button')
+              Btn $p 'Atender sozinho' 0 0 | Out-Null; Start-Sleep 3; Shot '3a1-atender-sozinho-ligado' $p
+              $aaOn = [bool](UiaFind $p '✓ Atende sozinho: ligado' 'Button')
+              Btn $p '✓ Atende sozinho: ligado' 0 0 | Out-Null; Start-Sleep 3
+              $aaFim = [bool](UiaFind $p 'Atender sozinho' 'Button')
+              Check (-not $aaIni -and $aaOff -and $aaOn -and $aaFim) "atender sozinho: desligado ao abrir, o clique mostra '✓ Atende sozinho: ligado', outro clique desliga (inicio=$aaOff ligado=$aaOn fim=$aaFim)"
               # RECONECTAR (botao ao lado de 'Conectado'): cancela o registro e registra de novo
               [W]::SetForegroundWindow($h) | Out-Null; Start-Sleep 1
               Btn $p 'Reconectar' ($r.R - 18) ($r.B - 8 - 12) | Out-Null; Start-Sleep 1; Shot '3b-reconectando' $p
@@ -507,15 +529,15 @@ jobs:
               Click $xGear $yGear; Start-Sleep 3; Shot '6-menu' $p
               Check (-not (UiaHas $p 'Ajuda') -and (UiaHas $p 'Suporte') -and [bool](UiaFind $p 'Sobre' 'MenuItem') -and -not (UiaFind $p 'Gravações' 'MenuItem')) "menu: sem Ajuda e sem Gravacoes (virou aba), com Suporte e Sobre"
               Check ([bool](UiaFind $p 'Gravações' 'TabItem')) "abas: Gravacoes ao lado do Historico"
-              # SOBRE (66): so a parte da Abratel: versao, data / commit do build (sem base Linphone, licenca e codigo-fonte)
+              # SOBRE (66, numero 68): so a parte da Abratel: versao, data / commit do build (sem base Linphone, licenca e codigo-fonte)
               Btn $p 'Sobre' 0 0 'MenuItem' | Out-Null; Start-Sleep 3; Shot '6a-sobre' $p
-              $sobreV = UiaHas $p 'Abratel Phone 66'
+              $sobreV = UiaHas $p 'Abratel Phone 68'
               $sobreB = UiaHas $p 'Baseado no Linphone*'
-              Check ([bool]$sobreV -and -not [bool]$sobreB -and [bool](UiaHas $p 'Compilado em *') -and -not [bool](UiaFind $p 'Código-fonte' 'Button')) "sobre: versao 66 e data do build, sem base Linphone e sem codigo-fonte ($sobreV | $sobreB)"
+              Check ([bool]$sobreV -and -not [bool]$sobreB -and [bool](UiaHas $p 'Compilado em *') -and -not [bool](UiaFind $p 'Código-fonte' 'Button')) "sobre: versao 68 e data do build, sem base Linphone e sem codigo-fonte ($sobreV | $sobreB)"
               Btn $p 'Fechar' 0 0 | Out-Null; Start-Sleep 2
               [W]::SetForegroundWindow($h) | Out-Null; Start-Sleep 1
-              if (UiaHas $p 'Abratel Phone 66') { [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1 }
-              Check (-not (UiaHas $p 'Abratel Phone 66')) "sobre: Fechar volta para a tela Discar"
+              if (UiaHas $p 'Abratel Phone 68') { [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1 }
+              Check (-not (UiaHas $p 'Abratel Phone 68')) "sobre: Fechar volta para a tela Discar"
               # LETRAS no campo de discar: procura os contatos pelo nome
               # (a Ana foi ocultada no passo 4e e contatos ocultos ficam fora da busca: procura-se o Bruno, 929)
               [System.Windows.Forms.SendKeys]::SendWait('bru'); Start-Sleep 2; Shot '6b-busca-por-nome-bru' $p
@@ -626,6 +648,10 @@ jobs:
                 Btn $p 'Juntar' 0 0 | Out-Null; Start-Sleep 9; Shot '16o-conferencia-a-tres' $p
                 $conf = LogDoApp 'Abratel: local audio conference'
                 CheckF 'multicall' ($conf -match 'created' -and [bool](UiaFind $p 'Desligar todas' 'Button')) "duas chamadas: Juntar faz a conferencia a tres ($conf)"
+                # 68: o TOM de 400 Hz que cada chamada manda tem de chegar a outra em 400 Hz (voz "de helio" = outra frequencia)
+                $tons = Tons
+                $hz = @($tons | ForEach-Object { $_.hz })
+                CheckF 'multicall' ($hz.Count -eq 2 -and @($hz | Where-Object { $_ -ge 380 -and $_ -le 420 }).Count -eq 2) "conferencia: audio G.711 das duas chamadas repassado no tom certo, 400 Hz ($(($tons | ForEach-Object { "$($_.destino)=$($_.hz) Hz" }) -join ', '))"
                 # 65: na conferencia continuam o teclado (tons para as duas), Mudo e Espera
                 $cMudo = [bool](UiaFind $p 'Mudo' 'Button'); $cEsp = [bool](UiaFind $p 'Espera' 'Button'); $cTec = [bool](UiaFind $p '9' 'Button')
                 CheckF 'multicall' ($cMudo -and $cEsp -and $cTec -and [bool](UiaHas $p 'Conferência*')) "conferencia: teclado, Mudo e Espera na tela da conferencia (mudo=$cMudo espera=$cEsp teclado=$cTec)"
@@ -650,6 +676,20 @@ jobs:
                 Btn $p 'Desligar todas' 0 0 | Out-Null; Start-Sleep 7
                 $r4777 = @(Select-String -Path shots\sip-fake.log -Pattern 'RESUMO \[.*destino=4777 .*teclas RFC2833=[^;]*9' -ErrorAction SilentlyContinue).Count
                 CheckF 'multicall' ($r4777 -eq 2) "conferencia: o tom digitado na conferencia chegou as duas chamadas ($r4777 de 2)"
+                # 68: codec ASSIMETRICO, como o PABX faz: a chamada 4910 recebe PCMU (8 kHz) e transmite Opus. Juntada com
+                # uma chamada G.711 (4005), o tom dela tem de chegar a 4005 em 400 Hz (antes: lido como 48 kHz, voz acelerada)
+                [W]::SetForegroundWindow($h) | Out-Null; Start-Sleep 1
+                [System.Windows.Forms.SendKeys]::SendWait('4910{ENTER}'); Start-Sleep 10
+                Btn $p 'Nova chamada' 0 0 | Out-Null; Start-Sleep 2
+                [System.Windows.Forms.SendKeys]::SendWait('4005{ENTER}'); Start-Sleep 9
+                Btn $p 'Juntar' 0 0 | Out-Null; Start-Sleep 12; Shot '16o6-conferencia-codec-assimetrico' $p
+                $tons = Tons
+                $t4005 = @($tons | Where-Object { $_.destino -eq '4005' } | ForEach-Object { $_.hz })
+                "conferencia assimetrica: $(($tons | ForEach-Object { "$($_.destino) [$($_.modo)] = $($_.hz) Hz ($($_.pcmu) pacotes PCMU)" }) -join '; ')"
+                "SDK: $(LogDoApp 'Abratel: conference endpoint')"
+                "SDK: $(LogDoApp 'Abratel: decoder replaced')"
+                CheckF 'multicall' ($t4005.Count -eq 1 -and $t4005[0] -ge 380 -and $t4005[0] -le 420) "conferencia: chamada que recebe G.711 e transmite Opus (codec assimetrico) repassada no tom certo, 400 Hz (chegou a outra em $($t4005 -join ',') Hz)"
+                Btn $p 'Desligar todas' 0 0 | Out-Null; Start-Sleep 7
                 # desistir da segunda chamada volta para a primeira (sai da espera sozinha)
                 [W]::SetForegroundWindow($h) | Out-Null; Start-Sleep 1
                 [System.Windows.Forms.SendKeys]::SendWait('4004{ENTER}'); Start-Sleep 9
@@ -799,6 +839,15 @@ jobs:
               $w = $r.R - $r.L
               "janela ao reabrir (tamanho do conteudo, nunca redimensionada): $($r.L),$($r.T)  $w x $($r.B - $r.T)"
               Click ($r.L + [int]($w * 0.375)) ($r.T + 31 + 60 + 15); Start-Sleep 4; Shot '25-reinicio-contatos' $p
+              Check (-not (UiaHas $p 'Para fixar na barra de tarefas*')) "dica de fixar: nao aparece de novo na segunda abertura"
+              # 68: as quatro abas com UMA fonte so; a janela encolhida ate onde deixa (largura minima) ainda mostra as quatro
+              [W]::MoveWindow($p.MainWindowHandle, $r.L, $r.T, 120, ($r.B - $r.T), $true) | Out-Null; Start-Sleep 4
+              $rm = Rect $p; Shot '25a-janela-na-largura-minima' $p
+              $ab = LogDoApp 'abas: fonte'; $mw = LogDoApp 'janela: largura m'
+              $fonte = if ($ab -match 'fonte (\d+) px') { [int]$Matches[1] } else { 0 }
+              $abas = @('Discar', 'Contatos', 'Histórico', 'Gravações' | ForEach-Object { UiaFind $p $_ 'TabItem' } | Where-Object { $_ })
+              $dentro = @($abas | Where-Object { $b = $_.Current.BoundingRectangle; $b.X -ge ($rm.L - 1) -and ($b.X + $b.Width) -le ($rm.R + 1) }).Count
+              Check ($fonte -ge 9 -and $fonte -le 13 -and $abas.Count -eq 4 -and $dentro -eq 4 -and ($rm.R - $rm.L) -gt 150) "abas: mesma fonte nas quatro ($fonte px) com a janela na largura minima ($($rm.R - $rm.L) px com bordas; $ab | $mw)"
               # JANELA REDIMENSIONAVEL: muda o tamanho e o lugar da janela (como o usuario arrastando a borda), fecha
               # e abre de novo: tem de voltar do mesmo tamanho, no mesmo lugar
               [W]::MoveWindow($p.MainWindowHandle, 250, 30, 436, 690, $true) | Out-Null; Start-Sleep 4
@@ -900,6 +949,12 @@ jobs:
               Btn $p 'Enviar' 0 0 | Out-Null; Start-Sleep 2; Shot '31a-suporte-sem-nome' $p
               $semNome = UiaHas $p 'Informe o seu nome'
               [System.Windows.Forms.SendKeys]::SendWait('Teste CI'); Start-Sleep 1
+              # 68: Tab / Shift+Tab no campo da mensagem mudam de campo (nao escrevem tabulacao): do nome volta para a
+              # mensagem (Shift+Tab), escreve, e o Tab leva de novo ao nome
+              [System.Windows.Forms.SendKeys]::SendWait('+{TAB}'); Start-Sleep 1
+              [System.Windows.Forms.SendKeys]::SendWait('{END} [volta]'); Start-Sleep 1
+              [System.Windows.Forms.SendKeys]::SendWait('{TAB}'); Start-Sleep 1
+              [System.Windows.Forms.SendKeys]::SendWait('{END} X'); Start-Sleep 1; Shot '31a1-suporte-tab' $p
               Btn $p 'Enviar' 0 0 | Out-Null; Start-Sleep 2
               [System.Windows.Forms.SendKeys]::SendWait('ci@exemplo'); Start-Sleep 1
               Btn $p 'Enviar' 0 0 | Out-Null; Start-Sleep 2; Shot '31b-suporte-email-invalido' $p
@@ -909,7 +964,15 @@ jobs:
               [System.Windows.Forms.SendKeys]::SendWait('.com.br'); Start-Sleep 1
               Btn $p 'Enviar' 0 0 | Out-Null; Start-Sleep 8; Shot '32-suporte-enviado' $p
               $sup = @(Select-String -Path shots\sip-fake.log -Pattern 'SUPORTE recebido' | ForEach-Object { $_.Line }) | Select-Object -Last 1
-              Check ($sup -match "chave=sim" -and $sup -match "plataforma=windows" -and $sup -match 'linphonerc.txt' -and $sup -match 'app.log \d+ bytes' -and $sup -match 'senha_no_config=nao' -and $sup -match 'Teste do formulario' -and $sup -match "nome='Teste CI'" -and $sup -match "email='ci@exemplo.com.br'" -and $sup -match 'versao=66' -and $sup -match 'discados=([1-9]\d*)' -and $sup -match 'contas=[1-9]') "suporte: chamado enviado com chave, nome, e-mail, versao 66, contas, numeros discados, linphonerc sem senha e app.log :: $sup"
+              Check ($sup -match "chave=sim" -and $sup -match "plataforma=windows" -and $sup -match 'linphonerc.txt' -and $sup -notmatch 'app\.log' -and $sup -match 'senha_no_config=nao' -and $sup -match 'Teste do formulario' -and $sup -match "email='ci@exemplo.com.br'" -and $sup -match 'versao=68' -and $sup -match 'discados=([1-9]\d*)' -and $sup -match 'contas=[1-9]') "suporte: chamado enviado com chave, e-mail, versao 68, contas, numeros discados e linphonerc sem senha; SEM o log (nao marcado) :: $sup"
+              Check ($sup -match "mensagem='Teste do formulario de suporte pelo CI \[volta\]'" -and $sup -match "nome='Teste CI X'" -and $sup -notmatch '\\t') "suporte: Tab e Shift+Tab mudam de campo na mensagem, sem escrever tabulacao :: $sup"
+              # 68: com "Enviar tambem o registro (log)" marcado vai o app.log, so o fim (ate ~300 KB por arquivo, 2 arquivos)
+              $tick = UiaFind $p 'Enviar também o registro (log)' 'CheckBox'
+              if ($tick) { ClickEl $tick } ; Start-Sleep 1
+              Btn $p 'Enviar' 0 0 | Out-Null; Start-Sleep 8; Shot '32a-suporte-enviado-com-log' $p
+              $sup2 = @(Select-String -Path shots\sip-fake.log -Pattern 'SUPORTE recebido' | ForEach-Object { $_.Line })
+              $tamLog = if ($sup2.Count -ge 2 -and $sup2[-1] -match 'app\.log (\d+) bytes') { [int]$Matches[1] } else { -1 }
+              Check ([bool]$tick -and $sup2.Count -eq 2 -and $tamLog -gt 1000 -and $tamLog -le 620000 -and $sup2[-1] -match 'linphonerc.txt') "suporte: com o log marcado vai o app.log, so o fim ($tamLog bytes, limite 2 x 300 KB) :: $(if ($sup2.Count) { $sup2[-1] -replace 'mensagem=.*anexos=', 'anexos=' })"
               $num = UiaHas $p 'Chamado n*CI-4242*'
               Check ([bool]$num) "suporte: o app mostra o numero do chamado ($num)"
             }
@@ -1031,7 +1094,7 @@ jobs:
           $linhas | ForEach-Object { $_ }
           $falhas = @($linhas | Where-Object { $_ -match '^FALHOU' })
           "{0} conferencia(s), {1} falha(s)" -f $linhas.Count, $falhas.Count
-          foreach ($precisa in 'sobre: versao 66', 'gravacoes: aba Gravacoes', 'gravacoes: tocando dentro do app', 'configuracoes: Esc fecha', 'contas: conta da ativacao sem aviso', 'contas: o nome da conta mudou', 'contas: remover pede confirmacao', 'contas: Adicionar conta so aceita', 'suporte: nome e e-mail obrigatorios', 'chave recusada: Contas mostra', 'conferencia: teclado, Mudo e Espera', 'conferencia: duas chamadas ao mesmo numero', 'instalador: link abratelphone-config', 'DTMF G.711', 'DTMF Opus \+ telephone-event/48000', 'DTMF Opus \+ SO telephone-event/8000 \(PT da oferta\)', 'PT 101', 'SDP: a oferta tem Opus', 'migracao: Opus religado', 'idioma: Windows pt-BR', 'idioma: Windows en-US, com conta', 'janela: reabre do tamanho', 'rediscar:', 'DTMF: a linha Enviado', 'duas chamadas: lista', 'suporte: chamado enviado', 'contatos: sem abratel_contacts_url', 'instalador: depois do instalador silencioso', 'instalador: instalador com telas') {
+          foreach ($precisa in 'sobre: versao 68', 'gravacoes: aba Gravacoes', 'gravacoes: tocando dentro do app', 'configuracoes: Esc fecha', 'contas: conta da ativacao sem aviso', 'contas: o nome da conta mudou', 'contas: remover pede confirmacao', 'contas: Adicionar conta so aceita', 'suporte: nome e e-mail obrigatorios', 'suporte: Tab e Shift', 'suporte: com o log marcado', 'abas: mesma fonte', 'dica de fixar: aparece', 'atender sozinho: desligado ao abrir', 'conferencia: audio G.711', 'conferencia: chamada que recebe G.711', 'link de ativacao com o app aberto', 'link de ativacao ja usado', 'link de ativacao com o app fechado', 'instalador: Menu Iniciar', 'instalador: atalho na Area de Trabalho', 'chave recusada: Contas mostra', 'conferencia: teclado, Mudo e Espera', 'conferencia: duas chamadas ao mesmo numero', 'instalador: link abratelphone-config', 'DTMF G.711', 'DTMF Opus \+ telephone-event/48000', 'DTMF Opus \+ SO telephone-event/8000 \(PT da oferta\)', 'PT 101', 'SDP: a oferta tem Opus', 'migracao: Opus religado', 'idioma: Windows pt-BR', 'idioma: Windows en-US, com conta', 'janela: reabre do tamanho', 'rediscar:', 'DTMF: a linha Enviado', 'duas chamadas: lista', 'suporte: chamado enviado', 'contatos: sem abratel_contacts_url', 'instalador: depois do instalador silencioso', 'instalador: instalador com telas') {
             if (-not ($linhas | Where-Object { $_ -match $precisa })) { $falhas += "nao rodou: $precisa"; "FALTOU a conferencia: $precisa" }
           }
           if ($falhas.Count -gt 0) { throw "conferencias com falha: $($falhas.Count)" }
