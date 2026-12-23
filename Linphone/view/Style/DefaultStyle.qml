@@ -24,8 +24,10 @@ QtObject {
 	readonly property int systemScheme: Qt.styleHints.colorScheme
 	readonly property bool systemDark: systemScheme === 2
 	readonly property bool dark: themeMode === 2 || (themeMode === 0 && systemDark)
-	onDarkChanged: console.info("[Abratel] tema: " + themeText())
-	Component.onCompleted: console.info("[Abratel] tema: " + themeText())
+	// (one line in the log at the start and whenever the choice, the theme of Windows or the result changes)
+	property string themeLine: themeText()
+	onThemeLineChanged: console.info("[Abratel] tema: " + themeLine)
+	Component.onCompleted: console.info("[Abratel] tema: " + themeLine)
 	function themeText() {
 		return (dark ? "escuro" : "claro") + " (escolha: " + (themeMode === 2 ? "Escuro" : themeMode === 1 ? "Claro" : "Igual ao Windows")
 				+ "; Windows: " + (systemScheme === 2 ? "escuro" : systemScheme === 1 ? "claro" : "sem preferência") + ")"

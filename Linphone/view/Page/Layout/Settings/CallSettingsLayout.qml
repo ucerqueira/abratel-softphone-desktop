@@ -87,6 +87,7 @@ AbstractSettingsLayout {
                     Layout.fillWidth: true
                     //: "Tema"
                     text: qsTr("abratel_settings_theme_title")
+                    Accessible.name: text
                     font: Typography.p2l
                     color: DefaultStyle.main2_600
                     wrapMode: Text.WordWrap
@@ -95,6 +96,7 @@ AbstractSettingsLayout {
                     Layout.fillWidth: true
                     //: "Cores do Abratel Phone: claras, escuras ou as mesmas do Windows. Muda na hora."
                     text: qsTr("abratel_settings_theme_subtitle").arg(applicationName)
+                    Accessible.name: text
                     font: Typography.p1
                     color: DefaultStyle.main2_600
                     wrapMode: Text.WordWrap

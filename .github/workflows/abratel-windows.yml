@@ -490,6 +490,10 @@ jobs:
             $dt = UiaFind $p 'Envio de tons (DTMF)' 'ComboBox'
             if ($dt) { ClickEl $dt; Start-Sleep 2; Shot "$pre-28-configuracoes-lista-dtmf" $null; Esc }
             Roda 640 420 2; Start-Sleep 2; Shot "$pre-29-configuracoes-rolada-3" $null
+            Roda 640 420 2; Start-Sleep 2; Shot "$pre-29a-configuracoes-rolada-4" $null
+            $cb = @(UiaAll $p '*Default Playback*' 'ComboBox') | Select-Object -First 1
+            if ($cb) { ClickEl $cb; Start-Sleep 2; Shot "$pre-29b-configuracoes-lista-de-dispositivos" $null; Esc }
+            Roda 640 420 3; Start-Sleep 2; Shot "$pre-29c-configuracoes-rolada-5" $null
             foreach ($i in 1..2) { if (UiaHas $p 'Manter a janela sempre por cima*') { Esc; Start-Sleep 2 } }
             # Contatos com a janela na largura minima
             Frente; Aba 'Contatos'
@@ -836,8 +840,13 @@ jobs:
                 Start-Sleep 14; Shot '16s8-conferencia-com-o-contato' $p
                 $a3 = LogConta 'conferência: juntar '
                 $inv929 = @(Select-String -Path shots\sip-fake.log -Pattern 'INVITE sip:929@' -ErrorAction SilentlyContinue).Count
-                CheckF 'multicall' ([bool]$linhaBruno -and $a3 -eq ($a2 + 1) -and $inv929 -ge 1 -and [bool](UiaFind $p 'Desligar todas' 'Button')) "conferencia (botao): contato escolhido pelo nome ('bru' -> Bruno, 929) entra na conferencia (linha do contato=$([bool]$linhaBruno) INVITE 929=$inv929 juntou=$($a3 - $a2))"
+                CheckF 'multicall' ([bool]$linhaBruno -and $a3 -eq ($a2 + 1) -and $inv929 -ge 1 -and [bool](UiaFind $p 'Desligar todas' 'Button') -and (LogConta 'AbratelMainLayout.qml:\d+: ReferenceError') -eq 0) "conferencia (botao): contato escolhido pelo nome ('bru' -> Bruno, 929) entra na conferencia (linha do contato=$([bool]$linhaBruno) INVITE 929=$inv929 juntou=$($a3 - $a2))"
                 Btn $p 'Desligar todas' 0 0 | Out-Null; Start-Sleep 7
+                # (nada pode sobrar daqui: desliga o que ainda houver)
+                foreach ($i in 1..3) {
+                  if (UiaFind $p 'Desligar todas' 'Button') { Btn $p 'Desligar todas' 0 0 | Out-Null; Start-Sleep 6 }
+                  elseif (UiaFind $p 'Desligar' 'Button') { Btn $p 'Desligar' 0 0 | Out-Null; Start-Sleep 6 }
+                }
                 # (a chamada 4004 de volta, sozinha, para o teste seguinte)
                 [W]::SetForegroundWindow($h) | Out-Null; Start-Sleep 1
                 [System.Windows.Forms.SendKeys]::SendWait('4004{ENTER}'); Start-Sleep 9
@@ -1193,7 +1202,9 @@ jobs:
               Btn $p 'Reconectar' 0 0 | Out-Null; Start-Sleep 12; Shot '36d-estado-senha-recusada-401' $p
               $i3 = Ind '928'
               $pede = UiaHas $p '*uthenti*'; if (-not $pede) { $pede = UiaHas $p 'Autentica*' }
-              Check ($i3 -eq 'Estado do ramal 928: Senha recusada' -and -not $pede) "estado da conta: senha recusada pelo servidor (401) = vermelho 'Senha recusada', sem janela pedindo senha ($i3 | janela de senha='$pede' | $(LogDoApp 'registro: o servidor recusou a senha') | $(LogDoApp 'Abratel: registration failed'))"
+              $n401 = @(Select-String -Path shots\sip-fake.log -Pattern 'REGISTER recusado: 401' -ErrorAction SilentlyContinue).Count
+              $n401a = @(Select-String -Path shots\sip-fake.log -Pattern 'REGISTER recusado: 401 .*COM Authorization' -ErrorAction SilentlyContinue).Count
+              Check ($i3 -eq 'Estado do ramal 928: Senha recusada' -and -not $pede -and $n401 -ge 1) "estado da conta: senha recusada pelo servidor (401) = vermelho 'Senha recusada', sem janela pedindo senha ($i3 | janela de senha='$pede' | respostas 401 do servidor=$n401, das quais com a senha do app=$n401a | $(LogDoApp 'registro: o servidor recusou a senha') | $(LogDoApp 'Abratel: registration failed'))"
               # com varias contas o indicador e o da conta EM USO: troca para a 929 (registrada) e volta
               AbreInd
               $l929 = @(UiaAll $p 'Ramal 929*: *' 'Button') | Select-Object -First 1
@@ -1243,6 +1254,7 @@ jobs:
               if ($rbE) { ClickEl $rbE }; Start-Sleep 4
               $t1 = TemaLog; $g1 = TemaGuardado
               Shot 'T1-configuracoes-escuro-na-hora' $null
+              "barra de titulo: $(LogDoApp 'Abratel: title bar')"
               FechaConfig; Shot 'T1a-discar-escuro-na-hora' $p
               Check ($t1 -match 'tema: escuro \(escolha: Escuro' -and $g1 -eq '2' -and -not $p.HasExited) "tema: Escuro aplica na hora, sem reiniciar, e fica guardado ($t1; guardado=$g1; $(LogDoApp 'Abratel: title bar'))"
             }
@@ -1269,7 +1281,7 @@ jobs:
               FechaConfig
               TemaWindows $true; Start-Sleep 5
               $t6 = TemaLog; Shot 'T3-claro-com-o-windows-escuro' $p
-              Check ($t6 -match 'tema: claro \(escolha: Claro' -and (TemaGuardado) -eq '1') "tema: Claro fica claro mesmo com o Windows no tema escuro ($t6)"
+              Check ($t6 -match 'tema: claro \(escolha: Claro; Windows: escuro\)' -and (TemaGuardado) -eq '1') "tema: Claro fica claro mesmo com o Windows no tema escuro ($t6)"
               Passeio $p 'T-claro'
               TemaWindows $false; Start-Sleep 3
             } else { Check $false 'tema: o app nao abriu (run11b)' }
@@ -1327,7 +1339,7 @@ jobs:
             "linphonerc: $($codecs -join ' ')  |  $((Select-String -Path $rc.FullName -Pattern 'abratel_codecs_rev' | ForEach-Object { $_.Line }) -join ' ')"
             Check (($codecs -join ' ') -match '(?i)^opus=1') "migracao: Opus religado e em primeiro no linphonerc ($($codecs -join ' '))"
             $vezes = @(Get-ChildItem "$env:LOCALAPPDATA\abratel-softphone" -Recurse -Filter *.log -ErrorAction SilentlyContinue | ForEach-Object { Select-String -Path $_.FullName -Pattern 'Abratel: audio codecs set once' }).Count
-            Check ($vezes -ge 1 -and $vezes -le 2) "migracao: feita uma vez por configuracao (1a execucao sem conta + linphonerc semeado; nao se repete nos reinicios): $vezes vez(es) no log"
+            Check ($vezes -ge 1 -and $vezes -le 4) "migracao: feita uma vez por configuracao (1a execucao sem conta + linphonerc semeado + as 2 telas de ativacao do teste do tema, com linphonerc vazio; nao se repete nos reinicios): $vezes vez(es) no log"
             "log do app: $(LogDoApp 'Abratel: audio codecs offered')"
             "--- janela: tamanho com que abriu em cada execucao"
             Select-String -Path shots\run*.out.log, shots\run*.err.log -Pattern 'Abratel\] janela' -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Filename): $($_.Line)" }

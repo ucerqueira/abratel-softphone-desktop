@@ -212,11 +212,6 @@ Item {
 	readonly property var status: accountStatus(account)
 	property string regText: status.brief
 	onStatusChanged: {
-		// "Reconectar" ended in a refusal / failure: the icon stops turning, the indicator already says why
-		if (reconnecting && !reconnectStep.running && regState === LinphoneEnums.RegistrationState.Failed) {
-			reconnecting = false
-			reconnectDone.stop()
-		}
 		var line = status.level + " | " + status.brief + " | " + status.reason
 		if (line !== lastStatusLine) {
 			lastStatusLine = line
@@ -248,6 +243,22 @@ Item {
 			if (mainItem.reconnectAccount && mainItem.reconnectAccount.core)
 				mainItem.reconnectAccount.core.lSetRegisterEnabled(true)
 			reconnectDone.restart()
+		}
+	}
+	Timer {
+		id: reconnectCheck
+		property int ticks: 0
+		interval: 1000
+		repeat: true
+		running: mainItem.reconnecting && !reconnectStep.running
+		onRunningChanged: ticks = 0
+		onTriggered: {
+			// refused / failed again: the icon stops turning, the indicator already says why
+			if (++ticks >= 4 && mainItem.regState === LinphoneEnums.RegistrationState.Failed) {
+				mainItem.reconnecting = false
+				reconnectDone.stop()
+				console.info("[Abratel] reconectar: o registro falhou de novo (" + mainItem.status.brief + ")")
+			}
 		}
 	}
 	Timer {
@@ -1522,8 +1533,11 @@ Item {
 			Text {
 				visible: btn.iconSource.length === 0 || btn.showLabel
 				anchors.verticalCenter: parent.verticalCenter
-				width: Math.min(implicitWidth, Math.max(10, btn.width - 12 - (btn.iconSource.length > 0 ? 21 : 0)))
-				elide: Text.ElideRight
+				// (shrinkToFit: the width comes from the measured label, never from the text item itself - once cut, its own
+				//  width would keep it cut; and nothing is ever replaced by "…")
+				width: btn.shrinkToFit ? Math.min(Math.ceil(labelMetrics.advanceWidth) + 2, Math.max(10, btn.width - 12 - (btn.iconSource.length > 0 ? 21 : 0)))
+									   : Math.min(implicitWidth, Math.max(10, btn.width - 12 - (btn.iconSource.length > 0 ? 21 : 0)))
+				elide: btn.shrinkToFit ? Text.ElideNone : Text.ElideRight
 				// two lines at most, broken between words (never in the middle of a word)
 				wrapMode: Text.WordWrap
 				maximumLineCount: 2
@@ -1561,9 +1575,15 @@ Item {
 			font.weight: 500
 			text: btn.longestWord
 		}
-		readonly property real labelRoom: Math.max(10, btn.width - 14 - (btn.iconSource.length > 0 ? 21 : 0))
-		readonly property int fittedSize: shrinkToFit && wordMetrics.advanceWidth > labelRoom
-										  ? Math.max(8, Math.floor(labelSize * labelRoom / wordMetrics.advanceWidth)) : labelSize
+		TextMetrics {
+			id: labelMetrics
+			font.pixelSize: btn.fittedSize
+			font.weight: 500
+			text: btn.label
+		}
+		readonly property real labelRoom: Math.max(10, btn.width - 16 - (btn.iconSource.length > 0 ? 21 : 0))
+		readonly property int fittedSize: shrinkToFit && wordMetrics.advanceWidth + 2 > labelRoom
+										  ? Math.max(8, Math.floor(labelSize * (labelRoom - 2) / wordMetrics.advanceWidth)) : labelSize
 		MouseArea {
 			id: btnArea
 			anchors.fill: parent
@@ -2317,6 +2337,9 @@ Item {
 										font.pixelSize: 13
 										font.weight: 500
 										elide: Text.ElideRight
+										// (69: a long name used to take two lines and leave the row)
+										wrapMode: Text.NoWrap
+										maximumLineCount: 1
 									}
 									Text {
 										width: parent.width
@@ -4538,6 +4561,11 @@ Item {
 								mainItem.grabFocus()
 							}
 						}
+						function pickConference(numero) {
+							numero = String(numero || "")
+							transferField.text = ""
+							mainItem.startConference(card, numero)
+						}
 						function submitInput() {
 							var target = transferField.text.trim()
 							if (target.length === 0)
@@ -5074,6 +5102,7 @@ Item {
 									model: card.conferenceMatches
 									Rectangle {
 										id: confMatch
+										objectName: "conferenceMatch"
 										required property var modelData
 										width: parent.width
 										height: 30
@@ -5081,14 +5110,25 @@ Item {
 										color: confMatchArea.containsMouse ? mainItem.cPick : DefaultStyle.grey_0
 										Accessible.role: Accessible.Button
 										Accessible.name: confMatch.modelData.nome + " " + confMatch.modelData.numero
-										Accessible.onPressAction: mainItem.startConference(card, confMatch.modelData.numero)
+										Accessible.onPressAction: card.pickConference(confMatch.modelData.numero)
+										// the number always whole, on the right; the name takes the rest
+										Text {
+											id: confMatchNumber
+											anchors.right: parent.right
+											anchors.rightMargin: 8
+											anchors.verticalCenter: parent.verticalCenter
+											text: confMatch.modelData.numero
+											color: mainItem.cMuted
+											font.pixelSize: 12
+											maximumLineCount: 1
+										}
 										Text {
 											anchors.left: parent.left
-											anchors.right: parent.right
+											anchors.right: confMatchNumber.left
 											anchors.leftMargin: 8
 											anchors.rightMargin: 8
 											anchors.verticalCenter: parent.verticalCenter
-											text: confMatch.modelData.nome + "  ·  " + confMatch.modelData.numero
+											text: confMatch.modelData.nome
 											color: mainItem.cText
 											font.pixelSize: 12
 											elide: Text.ElideRight
@@ -5099,10 +5139,8 @@ Item {
 											anchors.fill: parent
 											hoverEnabled: true
 											cursorShape: Qt.PointingHandCursor
-											onClicked: {
-												transferField.text = ""
-												mainItem.startConference(card, confMatch.modelData.numero)
-											}
+											// (the row disappears while the handler runs: everything happens in the card)
+											onClicked: card.pickConference(confMatch.modelData.numero)
 										}
 									}
 								}

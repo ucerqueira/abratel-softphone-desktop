@@ -894,10 +894,11 @@ void Utils::abratelDarkTitleBar(QQuickWindow *window, bool dark) {
 	BOOL value = dark ? TRUE : FALSE;
 	HRESULT hr = DwmSetWindowAttribute(hwnd, 20, &value, sizeof(value));
 	if (FAILED(hr)) hr = DwmSetWindowAttribute(hwnd, 19, &value, sizeof(value));
-	// Windows 10 only repaints the title bar when the window changes its active state: ask for the frame again
-	const bool active = GetForegroundWindow() == hwnd;
-	SendMessageW(hwnd, WM_NCACTIVATE, active ? FALSE : TRUE, 0);
-	SendMessageW(hwnd, WM_NCACTIVATE, active ? TRUE : FALSE, 0);
+	// Windows 10 only repaints the title bar when the window changes its active state: the frame is drawn as
+	// "the other state" and back, straight through the default window procedure (Qt does not see it)
+	const bool active = GetForegroundWindow() == hwnd || GetActiveWindow() == hwnd;
+	DefWindowProcW(hwnd, WM_NCACTIVATE, active ? FALSE : TRUE, 0);
+	DefWindowProcW(hwnd, WM_NCACTIVATE, active ? TRUE : FALSE, 0);
 	SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
 	             SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
 	lInfo() << QStringLiteral("Abratel: title bar %1 (DwmSetWindowAttribute %2)")
