@@ -12,6 +12,15 @@ QtObject {
                 "main600": "#234A85",
                 "main700": "#1B3A69"
             },
+            // Abratel 69: the same blue on the dark theme, lighter (it carries the dark text of the buttons there)
+            "abratel_dark": {
+                "main100": "#1C2940",
+                "main200": "#27406A",
+                "main300": "#3D5F99",
+                "main500": "#8FB4F0",
+                "main600": "#A6C4F4",
+                "main700": "#BDD3F7"
+            },
             "orange": {
                 "main100": "#FFEACB",
                 "main200": "#FFD098",

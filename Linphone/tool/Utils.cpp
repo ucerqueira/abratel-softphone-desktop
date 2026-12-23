@@ -78,6 +78,7 @@
 #define NOMINMAX 1
 #endif
 #include <windows.h>
+#include <dwmapi.h>
 #endif
 
 DEFINE_ABSTRACT_OBJECT(Utils)
@@ -881,6 +882,31 @@ static QString abratelCleanConfig(const QString &text) {
 		out << l;
 	}
 	return out.join('\n');
+}
+
+// Abratel 69: the title bar follows the theme of the app (light / dark), whatever the theme of Windows is.
+// DWMWA_USE_IMMERSIVE_DARK_MODE is 20 since Windows 10 2004 (19 on 1809 - 1909); older systems ignore it.
+void Utils::abratelDarkTitleBar(QQuickWindow *window, bool dark) {
+#ifdef Q_OS_WIN
+	if (!window) return;
+	HWND hwnd = reinterpret_cast<HWND>(window->winId());
+	if (!hwnd) return;
+	BOOL value = dark ? TRUE : FALSE;
+	HRESULT hr = DwmSetWindowAttribute(hwnd, 20, &value, sizeof(value));
+	if (FAILED(hr)) hr = DwmSetWindowAttribute(hwnd, 19, &value, sizeof(value));
+	// Windows 10 only repaints the title bar when the window changes its active state: ask for the frame again
+	const bool active = GetForegroundWindow() == hwnd;
+	SendMessageW(hwnd, WM_NCACTIVATE, active ? FALSE : TRUE, 0);
+	SendMessageW(hwnd, WM_NCACTIVATE, active ? TRUE : FALSE, 0);
+	SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
+	             SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+	lInfo() << QStringLiteral("Abratel: title bar %1 (DwmSetWindowAttribute %2)")
+	               .arg(dark ? QStringLiteral("dark") : QStringLiteral("light"))
+	               .arg(SUCCEEDED(hr) ? QStringLiteral("ok") : QStringLiteral("failed 0x%1").arg(quint32(hr), 0, 16));
+#else
+	Q_UNUSED(window)
+	Q_UNUSED(dark)
+#endif
 }
 
 bool Utils::abratelFlag(const QString &name, bool defaultValue) {

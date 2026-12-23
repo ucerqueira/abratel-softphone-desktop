@@ -48,6 +48,10 @@ AccountCore::AccountCore(const std::shared_ptr<linphone::Account> &account) : QO
 	mIdentityAddress = identityAddress ? Utils::coreStringToAppString(identityAddress->asStringUriOnly()) : "";
 	mPictureUri = Utils::coreStringToAppString(params->getPictureUri());
 	mRegistrationState = LinphoneEnums::fromLinphone(account->getState());
+	// Abratel 69
+	if (account->getState() == linphone::RegistrationState::Failed && account->getErrorInfo())
+		mAbratelRegCode = account->getErrorInfo()->getProtocolCode();
+	if (account->getCore()) mAbratelNetworkReachable = account->getCore()->isNetworkReachable();
 	mIsDefaultAccount = core->getDefaultAccount() == account;
 	mUnreadNotifications = account->getMissedCallsCount() + account->getUnreadChatMessageCount();
 	mDisplayName = Utils::coreStringToAppString(identityAddress->getDisplayName());
@@ -133,6 +137,8 @@ AccountCore::AccountCore(const AccountCore &accountCore) {
 	mRegisterEnabled = accountCore.mRegisterEnabled;
 	mIsDefaultAccount = accountCore.mIsDefaultAccount;
 	mRegistrationState = accountCore.mRegistrationState;
+	mAbratelRegCode = accountCore.mAbratelRegCode;
+	mAbratelNetworkReachable = accountCore.mAbratelNetworkReachable;
 	mUnreadNotifications = accountCore.mUnreadNotifications;
 	mUnreadCallNotifications = accountCore.mUnreadCallNotifications;
 	mUnreadMessageNotifications = accountCore.mUnreadMessageNotifications;
@@ -162,8 +168,22 @@ void AccountCore::setSelf(QSharedPointer<AccountCore> me) {
 	mAccountModelConnection->makeConnectToModel(
 	    &AccountModel::registrationStateChanged, [this](const std::shared_ptr<linphone::Account> &account,
 	                                                    linphone::RegistrationState state, const std::string &message) {
-		    mAccountModelConnection->invokeToCore(
-		        [this, account, state, message]() { onRegistrationStateChanged(account, state, message); });
+		    // Abratel 69: the reason of a failure goes along (read here, in the SDK thread)
+		    int code = 0;
+		    bool reachable = true;
+		    if (state == linphone::RegistrationState::Failed && account && account->getErrorInfo())
+			    code = account->getErrorInfo()->getProtocolCode();
+		    if (account && account->getCore()) reachable = account->getCore()->isNetworkReachable();
+		    if (state == linphone::RegistrationState::Failed)
+			    lInfo() << QStringLiteral("Abratel: registration failed: code %1, network %2, \"%3\"")
+			                   .arg(code)
+			                   .arg(reachable ? QStringLiteral("reachable") : QStringLiteral("unreachable"))
+			                   .arg(Utils::coreStringToAppString(message));
+		    mAccountModelConnection->invokeToCore([this, account, state, message, code, reachable]() {
+			    mAbratelRegCode = code;
+			    mAbratelNetworkReachable = reachable;
+			    onRegistrationStateChanged(account, state, message);
+		    });
 	    });
 	mAccountModelConnection->makeConnectToModel(
 	    &AccountModel::conferenceInformationUpdated,

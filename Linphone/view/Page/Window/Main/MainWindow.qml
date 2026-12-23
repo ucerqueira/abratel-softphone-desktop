@@ -195,6 +195,11 @@ AbstractWindow {
 	}
 
 	function reauthenticateAccount(identity, domain, callback){
+		// Abratel 69: the server refused the password of an extension that came from the activation link. The user has
+		// no password to type: no dialog; the status indicator of the main screen turns red ("Senha recusada —
+		// configure o ramal novamente"). Only an account added by hand (older versions) is still asked for its password.
+		var page = mainStackViewLoader.item ? mainStackViewLoader.item.currentItem : null
+		if (page && page.objectName === "mainPage" && page.authRefused(identity, domain)) return
 		if (authenticationPopupOpened) return
 		if (mainStackViewLoader.item?.currentItem.objectName === "loginPage" 
 		|| mainStackViewLoader.item?.currentItem.objectName === "sipLoginPage")

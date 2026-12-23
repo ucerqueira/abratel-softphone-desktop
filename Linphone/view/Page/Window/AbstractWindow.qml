@@ -21,6 +21,43 @@ ApplicationWindow {
     }
     onVisibleChanged: {
         AppCpp.handleAppActivity()
+        if (visible) {
+            UtilsCpp.abratelDarkTitleBar(mainWindow, DefaultStyle.dark)
+            mainWindowTitleBar.restart()
+        }
+    }
+    // Abratel 69: theme. The palette of the window (inherited by the menus, tips, scroll bars and text fields that
+    // keep the look of the style) and the title bar follow the theme of the app, never the one of Windows directly.
+    palette.window: DefaultStyle.grey_0
+    palette.windowText: DefaultStyle.main2_700
+    palette.base: DefaultStyle.grey_0
+    palette.alternateBase: DefaultStyle.grey_100
+    palette.text: DefaultStyle.main2_700
+    palette.button: DefaultStyle.grey_100
+    palette.buttonText: DefaultStyle.main2_700
+    palette.brightText: DefaultStyle.grey_0
+    palette.placeholderText: DefaultStyle.main2_400
+    palette.highlight: DefaultStyle.main1_500_main
+    palette.highlightedText: DefaultStyle.grey_0
+    palette.toolTipBase: DefaultStyle.main2_200
+    palette.toolTipText: DefaultStyle.main2_700
+    palette.light: DefaultStyle.main2_100
+    palette.midlight: DefaultStyle.main2_200
+    palette.mid: DefaultStyle.main2_300
+    palette.dark: DefaultStyle.main2_400
+    palette.shadow: DefaultStyle.grey_1000
+    palette.link: DefaultStyle.main1_500_main
+    Timer {
+        id: mainWindowTitleBar
+        interval: 250
+        onTriggered: if (mainWindow.visible) UtilsCpp.abratelDarkTitleBar(mainWindow, DefaultStyle.dark)
+    }
+    Connections {
+        target: DefaultStyle
+        function onDarkChanged() {
+            if (mainWindow.visible) UtilsCpp.abratelDarkTitleBar(mainWindow, DefaultStyle.dark)
+            mainWindowTitleBar.restart()
+        }
     }
     Component.onDestruction: if (UtilsCpp.getLastActiveWindow() === this) UtilsCpp.setLastActiveWindow(null)
 

@@ -310,6 +310,10 @@ Control.ComboBox {
             Rectangle {
                 id: cboxBg
                 anchors.fill: parent
+                // (Abratel 69: colour of the theme, it was the default white; a line marks the edge on the dark theme)
+                color: DefaultStyle.grey_0
+                border.width: DefaultStyle.dark ? 1 : 0
+                border.color: DefaultStyle.main2_300
                 radius: Utils.getSizeWithScreenRatio(15)
             }
             MultiEffect {

@@ -1562,6 +1562,26 @@
 <context>
     <name>CallSettingsLayout</name>
     <message>
+        <source>abratel_settings_theme_title</source>
+        <translation>Theme</translation>
+    </message>
+    <message>
+        <source>abratel_settings_theme_subtitle</source>
+        <translation>Colours of %1: light, dark or the same as Windows. It changes at once, no restart needed.</translation>
+    </message>
+    <message>
+        <source>abratel_settings_theme_light</source>
+        <translation>Light</translation>
+    </message>
+    <message>
+        <source>abratel_settings_theme_dark</source>
+        <translation>Dark</translation>
+    </message>
+    <message>
+        <source>abratel_settings_theme_system</source>
+        <translation>Same as Windows</translation>
+    </message>
+    <message>
         <source>abratel_settings_call_waiting_subtitle</source>
         <translation>Off: whoever calls while you are on a call gets a busy signal</translation>
     </message>
@@ -9316,6 +9336,74 @@ Error in the chat</extracomment>
 </context>
 <context>
     <name>AbratelMainLayout</name>
+    <message>
+        <source>abratel_status_no_internet</source>
+        <translation>No internet</translation>
+    </message>
+    <message>
+        <source>abratel_status_refused</source>
+        <translation>Password refused</translation>
+    </message>
+    <message>
+        <source>abratel_status_reason_ok</source>
+        <translation>The extension is connected and ready to make and receive calls.</translation>
+    </message>
+    <message>
+        <source>abratel_status_reason_connecting</source>
+        <translation>Connecting… wait a few seconds.</translation>
+    </message>
+    <message>
+        <source>abratel_status_reason_no_internet</source>
+        <translation>No internet: check the network cable or the Wi-Fi of this computer.</translation>
+    </message>
+    <message>
+        <source>abratel_status_reason_refused</source>
+        <translation>Password refused — set up the extension again.</translation>
+    </message>
+    <message>
+        <source>abratel_status_reason_rejected</source>
+        <translation>The server refused the registration of the extension (code %1).</translation>
+    </message>
+    <message>
+        <source>abratel_status_reason_no_answer</source>
+        <translation>The server did not answer: check the internet connection.</translation>
+    </message>
+    <message>
+        <source>abratel_status_reason_disconnected</source>
+        <translation>The extension is disconnected.</translation>
+    </message>
+    <message>
+        <source>abratel_status_accessible</source>
+        <translation>Status of extension %1: %2</translation>
+    </message>
+    <message>
+        <source>abratel_status_setup</source>
+        <translation>Set up the extension</translation>
+    </message>
+    <message>
+        <source>abratel_call_conference</source>
+        <translation>Conference</translation>
+    </message>
+    <message>
+        <source>abratel_call_conference_to</source>
+        <translation>Number or name</translation>
+    </message>
+    <message>
+        <source>abratel_call_conference_hint</source>
+        <translation>Type the number or the name, or pick one in Contacts. This call goes on hold and, when the other person answers, the two are joined automatically.</translation>
+    </message>
+    <message>
+        <source>abratel_conference_joining_hint</source>
+        <translation>Joins the conference when answered</translation>
+    </message>
+    <message>
+        <source>abratel_conference_not_answered</source>
+        <translation>No answer: call resumed</translation>
+    </message>
+    <message>
+        <source>abratel_conference_started</source>
+        <translation>Conference started</translation>
+    </message>
     <message>
         <source>abratel_support_with_log</source>
         <translation>Also send the log</translation>

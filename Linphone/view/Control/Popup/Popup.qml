@@ -27,7 +27,8 @@ Control.Popup{
 			height: mainItem.height
 			radius: mainItem.radius
 			color: DefaultStyle.grey_0
-			border.color: DefaultStyle.grey_0
+			// (Abratel 69: on the dark theme the shadow does not show: a line marks the edge)
+			border.color: DefaultStyle.dark ? DefaultStyle.main2_300 : DefaultStyle.grey_0
 		}
 		MultiEffect {
 			anchors.fill: backgroundItem

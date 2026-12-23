@@ -77,6 +77,76 @@ AbstractSettingsLayout {
                 propertyName: "autoStart"
                 propertyOwner: SettingsCpp
             }
+            // Abratel 69: theme of the app: light, dark or the same as Windows (default). It changes at once, in every
+            // window, and is kept (DefaultStyle.themeMode): no "Salvar" needed.
+            ColumnLayout {
+                visible: DefaultStyle.themeAvailable
+                Layout.fillWidth: true
+                spacing: Utils.getSizeWithScreenRatio(8)
+                Text {
+                    Layout.fillWidth: true
+                    //: "Tema"
+                    text: qsTr("abratel_settings_theme_title")
+                    font: Typography.p2l
+                    color: DefaultStyle.main2_600
+                    wrapMode: Text.WordWrap
+                }
+                Text {
+                    Layout.fillWidth: true
+                    //: "Cores do Abratel Phone: claras, escuras ou as mesmas do Windows. Muda na hora."
+                    text: qsTr("abratel_settings_theme_subtitle").arg(applicationName)
+                    font: Typography.p1
+                    color: DefaultStyle.main2_600
+                    wrapMode: Text.WordWrap
+                }
+                Row {
+                    objectName: "themeSetting"
+                    spacing: 6
+                    Repeater {
+                        model: [
+                            //: "Claro"
+                            { mode: 1, text: qsTr("abratel_settings_theme_light") },
+                            //: "Escuro"
+                            { mode: 2, text: qsTr("abratel_settings_theme_dark") },
+                            //: "Igual ao Windows"
+                            { mode: 0, text: qsTr("abratel_settings_theme_system") }
+                        ]
+                        Rectangle {
+                            id: themeChoice
+                            required property var modelData
+                            property bool selected: DefaultStyle.themeMode === modelData.mode
+                            width: themeLabel.implicitWidth + 28
+                            height: 38
+                            radius: 8
+                            color: selected ? DefaultStyle.main1_500_main : themeArea.containsMouse ? DefaultStyle.grey_100 : DefaultStyle.grey_0
+                            border.width: activeFocus ? 2 : 1
+                            border.color: selected ? DefaultStyle.main1_500_main : activeFocus ? DefaultStyle.main2_700 : DefaultStyle.main2_300
+                            activeFocusOnTab: true
+                            Accessible.role: Accessible.RadioButton
+                            Accessible.name: modelData.text
+                            Accessible.checkable: true
+                            Accessible.checked: selected
+                            Accessible.onPressAction: DefaultStyle.setThemeMode(modelData.mode)
+                            Keys.onReturnPressed: DefaultStyle.setThemeMode(modelData.mode)
+                            Keys.onSpacePressed: DefaultStyle.setThemeMode(modelData.mode)
+                            Text {
+                                id: themeLabel
+                                anchors.centerIn: parent
+                                text: themeChoice.modelData.text
+                                font: Typography.p1
+                                color: themeChoice.selected ? DefaultStyle.grey_0 : DefaultStyle.main2_700
+                            }
+                            MouseArea {
+                                id: themeArea
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: DefaultStyle.setThemeMode(themeChoice.modelData.mode)
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 

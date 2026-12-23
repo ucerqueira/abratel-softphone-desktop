@@ -218,6 +218,8 @@ public:
 	Q_INVOKABLE static QVariantMap abratelSupportData(bool withFiles, bool withLog = false);
 	// [abratel] <name> of the config (1 / 0), read once from the file; for the pieces that can be turned off
 	Q_INVOKABLE static bool abratelFlag(const QString &name, bool defaultValue);
+	// Abratel 69: title bar of a window in the dark or light colours of Windows (theme of the app)
+	Q_INVOKABLE static void abratelDarkTitleBar(QQuickWindow *window, bool dark);
 	// Abratel 65: "Sobre" (version 65, Linphone base, SDK, Qt, build date and commit)
 	Q_INVOKABLE static QVariantMap abratelAboutInfo();
 	// Abratel 65: file of a call recording: <captures>/dd-mm-aaaa_HHhMM_<destino>.wav (never an existing name)

@@ -161,17 +161,70 @@ Item {
 	}
 	property int regState: account && account.core ? account.core.registrationState : LinphoneEnums.RegistrationState.None
 	property bool registered: regState === LinphoneEnums.RegistrationState.Ok
-	property string regText: regState === LinphoneEnums.RegistrationState.Ok
-							 //: "Conectado"
-							 ? qsTr("abratel_status_connected")
-							 : regState === LinphoneEnums.RegistrationState.Progress || regState === LinphoneEnums.RegistrationState.Refreshing
-							   //: "Conectando..."
-							   ? qsTr("abratel_status_connecting")
-							   : regState === LinphoneEnums.RegistrationState.Failed
-								 //: "Sem conexão"
-								 ? qsTr("abratel_status_failed")
-								 //: "Desconectado"
-								 : qsTr("abratel_status_disconnected")
+	// --- 69: state of an account, one model for the indicator of the status line, the list of accounts under it and
+	//     Contas. level: "ok" (green, check) / "wait" (yellow, clock: connecting or trying again) / "off" (red, cross:
+	//     no network or registration refused); short = the two or three words next to the extension; reason = one
+	//     sentence shown on the click. ---
+	// users whose password the server refused (the SDK asked for a password: see authRefused, called by MainWindow)
+	property var refusedUsers: []
+	function authRefused(user, domain) {
+		user = String(user || "").toLowerCase()
+		var manual = false
+		for (var i = 0; i < manualAccounts.length; ++i)
+			if (String(manualAccounts[i].usuario || "").toLowerCase() === user)
+				manual = true
+		if (refusedUsers.indexOf(user) < 0)
+			refusedUsers = refusedUsers.concat([user])
+		console.info("[Abratel] registro: o servidor recusou a senha do ramal " + ext(user)
+					 + (manual ? " (conta adicionada à mão: o app pede a senha)" : " (ramal da ativação: sem pedido de senha, o indicador avisa)"))
+		// true = handled here (no password dialog: the user of an activated extension has no password to type)
+		return !manual
+	}
+	function accountStatus(acc) {
+		var core = acc && acc.core ? acc.core : null
+		var st = core ? core.registrationState : LinphoneEnums.RegistrationState.None
+		if (st === LinphoneEnums.RegistrationState.Ok)
+			//: "Conectado" / "O ramal está conectado e pronto para ligar e receber chamadas."
+			return { level: "ok", brief: qsTr("abratel_status_connected"), reason: qsTr("abratel_status_reason_ok") }
+		var user = core ? String(UtilsCpp.getUsername(core.identityAddress) || "").toLowerCase() : ""
+		var code = core && core.abratelRegCode ? core.abratelRegCode : 0
+		var reachable = !core || core.abratelNetworkReachable !== false
+		var refused = refusedUsers.indexOf(user) >= 0
+		if (st === LinphoneEnums.RegistrationState.Failed && !reachable || (!reachable && st !== LinphoneEnums.RegistrationState.Progress && st !== LinphoneEnums.RegistrationState.Refreshing))
+			//: "Sem internet" / "Sem internet: confira o cabo ou o Wi-Fi deste computador."
+			return { level: "off", brief: qsTr("abratel_status_no_internet"), reason: qsTr("abratel_status_reason_no_internet") }
+		if (refused || (st === LinphoneEnums.RegistrationState.Failed && (code === 401 || code === 403 || code === 404 || code === 407)))
+			//: "Senha recusada" / "Senha recusada — configure o ramal novamente."
+			return { level: "off", refused: true, brief: qsTr("abratel_status_refused"), reason: qsTr("abratel_status_reason_refused") }
+		if (st === LinphoneEnums.RegistrationState.Progress || st === LinphoneEnums.RegistrationState.Refreshing)
+			//: "Conectando..." / "Conectando… aguarde alguns segundos."
+			return { level: "wait", brief: qsTr("abratel_status_connecting"), reason: qsTr("abratel_status_reason_connecting") }
+		if (st === LinphoneEnums.RegistrationState.Failed)
+			//: "Sem conexão" / "O servidor recusou o registro (código %1)." / "O servidor não respondeu: confira a internet."
+			return { level: "off", brief: qsTr("abratel_status_failed"),
+					 reason: code > 0 ? qsTr("abratel_status_reason_rejected").arg(code) : qsTr("abratel_status_reason_no_answer") }
+		// not registered yet (start, "Reconectar"): it is about to try
+		if (core && core.registerEnabled !== false)
+			return { level: "wait", brief: qsTr("abratel_status_connecting"), reason: qsTr("abratel_status_reason_connecting") }
+		//: "Desconectado" / "O ramal está desconectado."
+		return { level: "off", brief: qsTr("abratel_status_disconnected"), reason: qsTr("abratel_status_reason_disconnected") }
+	}
+	readonly property var status: accountStatus(account)
+	property string regText: status.brief
+	onStatusChanged: {
+		// "Reconectar" ended in a refusal / failure: the icon stops turning, the indicator already says why
+		if (reconnecting && !reconnectStep.running && regState === LinphoneEnums.RegistrationState.Failed) {
+			reconnecting = false
+			reconnectDone.stop()
+		}
+		var line = status.level + " | " + status.brief + " | " + status.reason
+		if (line !== lastStatusLine) {
+			lastStatusLine = line
+			console.info("[Abratel] estado do ramal " + extension + ": " + (status.level === "ok" ? "verde" : status.level === "wait" ? "amarelo" : "vermelho")
+						 + " (" + status.brief + ") — " + status.reason)
+		}
+	}
+	property string lastStatusLine: ""
 
 	// --- "Reconectar": unregister and register again (status line and Contas), with feedback on the status line ---
 	property bool reconnecting: false
@@ -208,6 +261,12 @@ Item {
 		}
 	}
 	onRegisteredChanged: {
+		if (registered && account && account.core) {
+			// registered: the password is good again
+			var okUser = String(UtilsCpp.getUsername(account.core.identityAddress) || "").toLowerCase()
+			if (refusedUsers.indexOf(okUser) >= 0)
+				refusedUsers = refusedUsers.filter(function (u) { return u !== okUser })
+		}
 		if (reconnecting && registered && !reconnectStep.running) {
 			reconnecting = false
 			reconnectDone.stop()
@@ -354,16 +413,6 @@ Item {
 		//: "Ramal %1 · Abratel"
 		return qsTr("abratel_account_abratel_label").arg(acc && acc.core ? ext(UtilsCpp.getUsername(acc.core.identityAddress)) : "")
 	}
-	function accountStateText(acc) {
-		var st = acc && acc.core ? acc.core.registrationState : LinphoneEnums.RegistrationState.None
-		return st === LinphoneEnums.RegistrationState.Ok ? qsTr("abratel_status_connected")
-			 : st === LinphoneEnums.RegistrationState.Progress || st === LinphoneEnums.RegistrationState.Refreshing ? qsTr("abratel_status_connecting")
-			 : st === LinphoneEnums.RegistrationState.Failed ? qsTr("abratel_status_failed") : qsTr("abratel_status_disconnected")
-	}
-	function accountStateColor(acc) {
-		var st = acc && acc.core ? acc.core.registrationState : LinphoneEnums.RegistrationState.None
-		return st === LinphoneEnums.RegistrationState.Ok ? cGreen : st === LinphoneEnums.RegistrationState.Failed ? cRed : DefaultStyle.main2_400
-	}
 	function forgetManualAccount(info) {
 		recentStore.manualAccounts = JSON.stringify(manualAccounts.filter(function (m) {
 			return !(m.usuario === info.usuario && m.servidor === info.servidor)
@@ -469,6 +518,128 @@ Item {
 		}
 		return same > 1 ? " (" + pos + ")" : ""
 	}
+	// --- 69: "Conferência" on the call card: asks for the number (or a contact: by name in the field, or picked on the
+	//     Contatos / Histórico tabs), puts the call on hold and calls the second party. When it ANSWERS the calls are
+	//     joined by themselves (the same local 3-way call of "Juntar"); busy / no answer / given up: the first call
+	//     comes back by itself. "Nova chamada" + "Juntar" and "Transferir" stay as they were. ---
+	property var confAsk: null      // card whose "Conferência" field is open (waiting for the number / contact)
+	property var confFirst: null    // card of the first call while the second party is being called
+	property var confSecond: null   // card of the call to the second party
+	function startConference(card, number) {
+		number = String(number || "").trim()
+		if (number.length === 0 || !card || !card.call || !card.call.core || card.ended)
+			return
+		if (!mainItem.registered) {
+			say(qsTr("abratel_dial_not_connected"), true)
+			return
+		}
+		card.showConference = false
+		confAsk = null
+		confFirst = card
+		confSecond = null
+		console.info("[Abratel] conferência: a chamada em curso fica em espera e o app liga para o segundo participante")
+		if (!card.call.core.paused)
+			card.call.core.lSetPaused(true)
+		rememberNumber(number)
+		browsing = false
+		UtilsCpp.createCall(number)
+		dialedAt = Date.now()
+		confGuard.restart()
+	}
+	function conferenceBack(why) {
+		var first = confFirst
+		confFirst = null
+		confSecond = null
+		confGuard.stop()
+		console.info("[Abratel] conferência: " + why + ": volta para a primeira chamada")
+		//: "Sem resposta: chamada retomada"
+		say(qsTr("abratel_conference_not_answered"), true)
+		confBack.card = first
+		confBack.tries = 0
+		confBack.restart()
+	}
+	// called by the cards: a new card, a change of state, the end of a call
+	function conferenceCheck(card) {
+		if (!confFirst)
+			return
+		if (card === confFirst) {
+			if (card.ended) {
+				console.info("[Abratel] conferência: a primeira chamada terminou antes de o segundo participante atender (nada a juntar)")
+				confFirst = null
+				confSecond = null
+				confGuard.stop()
+			}
+			return
+		}
+		if (!confSecond && !card.incoming && !card.ended && !card.held && !card.inConf)
+			confSecond = card
+		if (card !== confSecond)
+			return
+		if (card.ended) {
+			conferenceBack("o segundo participante não atendeu (ocupado, sem resposta ou cancelado)")
+		} else if (card.callState === LinphoneEnums.CallState.StreamsRunning) {
+			console.info("[Abratel] conferência: o segundo participante atendeu: juntando as chamadas sozinho")
+			confJoin.first = confFirst
+			confJoin.tries = 0
+			confFirst = null
+			confSecond = null
+			confGuard.stop()
+			confJoin.restart()
+		}
+	}
+	Timer {
+		id: confJoin
+		property var first: null
+		property int tries: 0
+		interval: 400
+		repeat: true
+		onTriggered: {
+			// (the first call has to be really on hold before the two are joined)
+			var settled = !first || first.ended || first.callState === LinphoneEnums.CallState.Paused
+			if (!settled && ++tries < 10)
+				return
+			stop()
+			if (first && first.ended) {
+				console.info("[Abratel] conferência: a primeira chamada terminou; a segunda segue sozinha")
+			} else {
+				console.info("[Abratel] conferência: juntar " + mainItem.liveCalls + " chamadas (o segundo participante atendeu)")
+				callsModel.lMergeAll()
+				//: "Conferência iniciada"
+				mainItem.say(qsTr("abratel_conference_started"), false)
+			}
+			first = null
+		}
+	}
+	// the first call comes back: only when it is really on hold (the hold may still be on its way when the second
+	// party answers "busy" at once), and it is asked again until the call is back
+	Timer {
+		id: confBack
+		property var card: null
+		property int tries: 0
+		interval: 500
+		repeat: true
+		onTriggered: {
+			if (!card || card.ended || !card.call || !card.call.core || ++tries > 40) {
+				stop()
+				card = null
+				return
+			}
+			var st = card.callState
+			if (st === LinphoneEnums.CallState.Paused) {
+				card.call.core.lSetPaused(false)
+			} else if (st === LinphoneEnums.CallState.StreamsRunning || st === LinphoneEnums.CallState.Resuming) {
+				console.info("[Abratel] conferência: a primeira chamada voltou")
+				stop()
+				card = null
+			}
+		}
+	}
+	// the call to the second party never started (number refused before any call): the first one comes back
+	Timer {
+		id: confGuard
+		interval: 6000
+		onTriggered: if (mainItem.confFirst && !mainItem.confSecond) mainItem.conferenceBack("a chamada para o segundo participante não começou")
+	}
 	// --- Several calls: the cards register here (switch, hang up one, back to the first, merge) ---
 	property var callCards: []
 	property int liveCalls: 0      // calls not ended
@@ -498,6 +669,8 @@ Item {
 			list.push(card)
 		callCards = list
 		updateCalls()
+		if (add)
+			conferenceCheck(card)
 	}
 	// the call the keyboard / shortcuts talk to: the one that is not on hold
 	function activeCall() {
@@ -717,10 +890,12 @@ Item {
 		return t
 	}
 	readonly property bool dialIsSearch: tabs.currentIndex === 0 && /[A-Za-zÀ-ÿ]/.test(numberBox.editText) && numberBox.editText.indexOf("@") < 0
-	property var dialMatches: {
-		if (!dialIsSearch)
+	property var dialMatches: dialIsSearch ? matchContacts(numberBox.editText) : []
+	// contacts (own, of the company, shortcuts) whose name has the text typed
+	function matchContacts(text) {
+		var q = plain(String(text || "").trim())
+		if (q.length === 0)
 			return []
-		var q = plain(numberBox.editText.trim())
 		var out = []
 		var seen = {}
 		var push = function (nome, numero) {
@@ -1160,6 +1335,12 @@ Item {
 			say(qsTr("abratel_dial_not_connected"), true)
 			return
 		}
+		// 69: "Conferência" is waiting for its second party: the contact / number picked on a tab is that party
+		if (confAsk && !confAsk.ended && confAsk.showConference) {
+			numberBox.editText = ""
+			startConference(confAsk, number)
+			return
+		}
 		rememberNumber(number)
 		browsing = false
 		UtilsCpp.createCall(number)
@@ -1219,6 +1400,42 @@ Item {
 	}
 
 	// --- Small building blocks ---
+	// 69: menus and tips keep the look of the style, with the colours of the theme of the app. The palette is set on
+	// each of them: a popup that is not open does not follow the palette of the window when the theme changes.
+	component ThemedMenu: Control.Menu {
+		palette.window: DefaultStyle.grey_0
+		palette.windowText: DefaultStyle.main2_700
+		palette.base: DefaultStyle.grey_0
+		palette.text: DefaultStyle.main2_700
+		palette.button: DefaultStyle.grey_100
+		palette.buttonText: DefaultStyle.main2_700
+		palette.highlight: DefaultStyle.main1_500_main
+		palette.highlightedText: DefaultStyle.grey_0
+		palette.toolTipBase: DefaultStyle.main2_200
+		palette.toolTipText: DefaultStyle.main2_700
+		palette.light: DefaultStyle.main2_100
+		palette.midlight: DefaultStyle.main2_200
+		palette.mid: DefaultStyle.main2_300
+		palette.dark: DefaultStyle.main2_400
+		palette.shadow: DefaultStyle.grey_1000
+	}
+	component ThemedTip: Control.ToolTip {
+		palette.window: DefaultStyle.grey_0
+		palette.windowText: DefaultStyle.main2_700
+		palette.base: DefaultStyle.grey_0
+		palette.text: DefaultStyle.main2_700
+		palette.button: DefaultStyle.grey_100
+		palette.buttonText: DefaultStyle.main2_700
+		palette.highlight: DefaultStyle.main1_500_main
+		palette.highlightedText: DefaultStyle.grey_0
+		palette.toolTipBase: DefaultStyle.main2_200
+		palette.toolTipText: DefaultStyle.main2_700
+		palette.light: DefaultStyle.main2_100
+		palette.midlight: DefaultStyle.main2_200
+		palette.mid: DefaultStyle.main2_300
+		palette.dark: DefaultStyle.main2_400
+		palette.shadow: DefaultStyle.grey_1000
+	}
 	component PadKey: Rectangle {
 		id: key
 		property string label
@@ -1228,7 +1445,7 @@ Item {
 		implicitWidth: 44
 		implicitHeight: 36
 		radius: 6
-		color: keyArea.pressed ? Qt.darker(DefaultStyle.grey_100, 1.12) : keyArea.containsMouse ? Qt.darker(DefaultStyle.grey_100, 1.05) : DefaultStyle.grey_100
+		color: keyArea.pressed ? DefaultStyle.hover(DefaultStyle.grey_100, 1.12) : keyArea.containsMouse ? DefaultStyle.hover(DefaultStyle.grey_100, 1.05) : DefaultStyle.grey_100
 		border.width: activeFocus ? 2 : 0
 		border.color: DefaultStyle.main1_500_main
 		activeFocusOnTab: true
@@ -1280,7 +1497,7 @@ Item {
 		implicitWidth: Math.max(30, row.implicitWidth + 16)
 		radius: 6
 		opacity: enabled ? 1 : 0.4
-		color: btn.checked ? btn.checkedColor : btnArea.pressed ? Qt.darker(baseColor, 1.12) : btnArea.containsMouse ? Qt.darker(baseColor, 1.05) : baseColor
+		color: btn.checked ? btn.checkedColor : btnArea.pressed ? DefaultStyle.hover(baseColor, 1.12) : btnArea.containsMouse ? DefaultStyle.hover(baseColor, 1.05) : baseColor
 		border.width: activeFocus ? 2 : 0
 		border.color: DefaultStyle.main2_700
 		activeFocusOnTab: true
@@ -1313,18 +1530,87 @@ Item {
 				horizontalAlignment: Text.AlignHCenter
 				text: btn.label
 				color: btn.checked ? DefaultStyle.grey_0 : btn.labelColor
-				font.pixelSize: btn.labelSize
+				font.pixelSize: btn.fittedSize
 				font.weight: 500
+				id: btnLabel
+				// (a label that stays cut with "…" is a defect: it goes to the log, where the CI looks for it)
+				onTruncatedChanged: if (truncated) cutTimer.restart()
+				Timer {
+					id: cutTimer
+					interval: 700
+					onTriggered: if (btnLabel.truncated && btnLabel.visible && btn.visible && btn.width > 0 && btn.Window.window && btn.Window.window.visible)
+									 console.info("[Abratel] texto cortado no botão: " + btn.label + " (largura " + Math.round(btn.width) + ")")
+				}
 			}
 		}
 		property bool showLabel: true
 		property int labelSize: 12
+		// 69: a word that does not fit the button (narrow window) gets a smaller font, never "…" (only for buttons
+		// whose width comes from the layout, not from the label)
+		property bool shrinkToFit: false
+		readonly property string longestWord: {
+			var words = String(label).split(/\s+/), best = ""
+			for (var i = 0; i < words.length; ++i)
+				if (words[i].length > best.length)
+					best = words[i]
+			return best
+		}
+		TextMetrics {
+			id: wordMetrics
+			font.pixelSize: btn.labelSize
+			font.weight: 500
+			text: btn.longestWord
+		}
+		readonly property real labelRoom: Math.max(10, btn.width - 14 - (btn.iconSource.length > 0 ? 21 : 0))
+		readonly property int fittedSize: shrinkToFit && wordMetrics.advanceWidth > labelRoom
+										  ? Math.max(8, Math.floor(labelSize * labelRoom / wordMetrics.advanceWidth)) : labelSize
 		MouseArea {
 			id: btnArea
 			anchors.fill: parent
 			hoverEnabled: true
 			cursorShape: Qt.PointingHandCursor
 			onClicked: btn.clicked()
+		}
+	}
+
+	// 69: state of an account: colour AND glyph (check / clock / cross), never the colour alone
+	component StatusBadge: Rectangle {
+		id: badge
+		property string level: "off"
+		implicitWidth: 14
+		implicitHeight: 14
+		radius: width / 2
+		color: level === "ok" ? "#2E9E68" : level === "wait" ? "#E0B400" : "#D64545"
+		onLevelChanged: glyph.requestPaint()
+		Canvas {
+			id: glyph
+			anchors.fill: parent
+			onPaint: {
+				var c = getContext("2d")
+				var w = width, h = height
+				c.reset()
+				c.lineWidth = Math.max(1.6, w / 8)
+				c.lineCap = "round"
+				c.lineJoin = "round"
+				c.strokeStyle = badge.level === "wait" ? "#2B2200" : "#FFFFFF"
+				c.beginPath()
+				if (badge.level === "ok") {
+					c.moveTo(w * 0.27, h * 0.52)
+					c.lineTo(w * 0.44, h * 0.69)
+					c.lineTo(w * 0.74, h * 0.33)
+				} else if (badge.level === "wait") {
+					// hands of a clock
+					c.moveTo(w * 0.5, h * 0.24)
+					c.lineTo(w * 0.5, h * 0.52)
+					c.lineTo(w * 0.72, h * 0.62)
+				} else {
+					c.moveTo(w * 0.31, h * 0.31)
+					c.lineTo(w * 0.69, h * 0.69)
+					c.moveTo(w * 0.69, h * 0.31)
+					c.lineTo(w * 0.31, h * 0.69)
+				}
+				c.stroke()
+			}
 		}
 	}
 
@@ -1797,7 +2083,7 @@ Item {
 				HoverHandler {
 					id: menuHover
 				}
-				Control.ToolTip {
+				ThemedTip {
 					visible: menuHover.hovered && !mainMenu.visible
 					delay: 600
 					popupType: Control.Popup.Item
@@ -1805,7 +2091,7 @@ Item {
 					text: qsTr("abratel_menu_settings")
 				}
 				onClicked: mainMenu.popup(menuButton, 0, menuButton.height)
-				Control.Menu {
+				ThemedMenu {
 					id: mainMenu
 					popupType: Control.Popup.Item // drawn inside the window (see applyAlwaysOnTop in MainWindow)
 					Control.MenuItem {
@@ -1944,7 +2230,7 @@ Item {
 						elide: Text.ElideRight
 						text: tab.busy ? tab.modelData + " " + (mainItem.callDuration > 0 ? UtilsCpp.formatElapsedTime(mainItem.callDuration) : "•")
 							  : tab.modelData + (tab.missed > 0 ? " (" + tab.missed + ")" : "")
-						color: tab.busy ? Qt.darker(mainItem.cGreen, 1.25) : tab.selected ? mainItem.cBrand : tab.missed > 0 ? mainItem.cRed : mainItem.cMuted
+						color: tab.busy ? (DefaultStyle.dark ? Qt.lighter(mainItem.cGreen, 1.25) : Qt.darker(mainItem.cGreen, 1.25)) : tab.selected ? mainItem.cBrand : tab.missed > 0 ? mainItem.cRed : mainItem.cMuted
 						// one size for the four tabs (see tabs.tabFont)
 						font.pixelSize: tabs.tabFont
 						font.weight: tab.selected || tab.busy ? 700 : 500
@@ -2111,7 +2397,7 @@ Item {
 								implicitWidth: 44
 								implicitHeight: 36
 								radius: 6
-								color: callArea.pressed ? Qt.darker(mainItem.cGreen, 1.15) : callArea.containsMouse ? Qt.darker(mainItem.cGreen, 1.06) : mainItem.cGreen
+								color: callArea.pressed ? DefaultStyle.hover(mainItem.cGreen, 1.15) : callArea.containsMouse ? DefaultStyle.hover(mainItem.cGreen, 1.06) : mainItem.cGreen
 								border.width: activeFocus ? 2 : 0
 								border.color: mainItem.cText
 								activeFocusOnTab: true
@@ -2279,7 +2565,7 @@ Item {
 				// ---------- Contatos ----------
 				Item {
 					id: contactsTab
-					Control.Menu {
+					ThemedMenu {
 						id: contactMenu
 						popupType: Control.Popup.Item
 						property var target: null
@@ -2530,6 +2816,7 @@ Item {
 								spacing: 6
 								FlatButton {
 									objectName: "contactNewButton"
+									shrinkToFit: true
 									Layout.fillWidth: true
 									Layout.preferredWidth: 2
 									Layout.preferredHeight: 28
@@ -2549,15 +2836,29 @@ Item {
 										mainItem.grabFocus()
 									}
 								}
+								// 69: only the icon (the word was cut, "Atualiz…", in the narrow window); the name shows on the
+								// mouse and goes to the screen readers
 								FlatButton {
+									id: contactsRefreshButton
+									objectName: "contactsRefreshButton"
 									visible: !contactForm.expanded
-									Layout.fillWidth: true
-									Layout.preferredWidth: 2
+									Layout.preferredWidth: 28
 									Layout.preferredHeight: 28
 									enabled: !mainItem.contactsLoading
 									//: "Atualizar"
 									label: qsTr("abratel_contacts_refresh")
+									showLabel: false
+									iconSource: AppIcons.reloadArrow
 									onClicked: mainItem.fetchContacts(true)
+									HoverHandler {
+										id: contactsRefreshHover
+									}
+									ThemedTip {
+										visible: contactsRefreshHover.hovered
+										delay: 500
+										popupType: Control.Popup.Item
+										text: qsTr("abratel_contacts_refresh")
+									}
 								}
 								// export / import of the user's own contacts
 								FlatButton {
@@ -2570,7 +2871,7 @@ Item {
 									showLabel: false
 									iconSource: AppIcons.verticalDots
 									onClicked: contactsFileMenu.popup(contactsMoreButton, 0, -contactsFileMenu.implicitHeight)
-									Control.Menu {
+									ThemedMenu {
 										id: contactsFileMenu
 										popupType: Control.Popup.Item
 										Control.MenuItem {
@@ -2590,6 +2891,7 @@ Item {
 									Layout.fillWidth: true
 									Layout.preferredWidth: 2
 									Layout.preferredHeight: 28
+									shrinkToFit: true
 									//: "Ocultos (%1)"
 									label: qsTr("abratel_contacts_hidden").arg(mainItem.hiddenCount)
 									checked: mainItem.showHidden
@@ -3122,7 +3424,7 @@ Item {
 							width: accountsList.width
 							height: rowColumn.implicitHeight + 12
 							radius: 6
-							color: rowArea.containsMouse ? Qt.darker(mainItem.cKey, 1.03) : mainItem.cKey
+							color: rowArea.containsMouse ? DefaultStyle.hover(mainItem.cKey, 1.03) : mainItem.cKey
 							MouseArea {
 								id: rowArea
 								anchors.fill: parent
@@ -3141,11 +3443,10 @@ Item {
 								RowLayout {
 									Layout.fillWidth: true
 									spacing: 5
-									Rectangle {
-										Layout.preferredWidth: 8
-										Layout.preferredHeight: 8
-										radius: 4
-										color: mainItem.accountStateColor(accountRow.acc)
+									StatusBadge {
+										Layout.preferredWidth: 14
+										Layout.preferredHeight: 14
+										level: mainItem.accountStatus(accountRow.acc).level
 									}
 									ColumnLayout {
 										Layout.fillWidth: true
@@ -3167,7 +3468,7 @@ Item {
 											Layout.fillWidth: true
 											// only the accounts added by hand show their details
 											text: (accountRow.info ? accountRow.info.usuario + "@" + accountRow.info.servidor + "  ·  " : "")
-												  + mainItem.accountStateText(accountRow.acc)
+												  + mainItem.accountStatus(accountRow.acc).brief
 											color: mainItem.cMuted
 											font.pixelSize: 11
 											maximumLineCount: 1
@@ -4153,6 +4454,9 @@ Item {
 						onInConfChanged: mainItem.updateCalls()
 						onEndedChanged: {
 							mainItem.updateCalls()
+							mainItem.conferenceCheck(card)
+							if (ended && mainItem.confAsk === card)
+								mainItem.confAsk = null
 							if (mainItem.featMulticall && ended && !held && mainItem.liveCalls >= 1)
 								leftoverTimer.restart()
 						}
@@ -4173,6 +4477,8 @@ Item {
 						}
 						Component.onDestruction: {
 							mainItem.registerCard(card, false)
+							if (mainItem.confAsk === card)
+								mainItem.confAsk = null
 							if (mainItem.callInput === transferField)
 								mainItem.callInput = null
 						}
@@ -4198,14 +4504,27 @@ Item {
 							if (SettingsCpp.automaticallyRecordCallsEnabled && !SettingsCpp.disableCallRecordings && !call.core.recording)
 								call.core.lStartRecording()
 						}
-						onCallStateChanged: autoRecord()
+						onCallStateChanged: {
+							autoRecord()
+							mainItem.conferenceCheck(card)
+						}
 						// the DTMF keypad is open on every new call ("Teclado" hides / shows it)
 						property bool showPad: true
 						property bool showTransfer: false
 						property bool showNewCall: false
-						// transfer and new call have their own number field; while it is open the digits typed on the
-						// keyboard or clicked on the keypad go to it, not out as DTMF
-						property bool inputOpen: ((showTransfer && !transferSent) || showNewCall) && !ended
+						// 69: "Conferência" (same field; the second party may also be picked on Contatos / Histórico)
+						property bool showConference: false
+						onShowConferenceChanged: {
+							if (showConference)
+								mainItem.confAsk = card
+							else if (mainItem.confAsk === card)
+								mainItem.confAsk = null
+						}
+						property var conferenceMatches: showConference && /[A-Za-zÀ-ÿ]/.test(transferField.text) && transferField.text.indexOf("@") < 0
+														? mainItem.matchContacts(transferField.text).slice(0, 4) : []
+						// transfer, new call and conference have their own number field; while it is open the digits typed
+						// on the keyboard or clicked on the keypad go to it, not out as DTMF
+						property bool inputOpen: ((showTransfer && !transferSent) || showNewCall || showConference) && !ended
 						onInputOpenChanged: {
 							if (inputOpen) {
 								mainItem.callInput = transferField
@@ -4220,6 +4539,19 @@ Item {
 							var target = transferField.text.trim()
 							if (target.length === 0)
 								return
+							if (showConference) {
+								// a name: the first contact found
+								if (/[A-Za-zÀ-ÿ]/.test(target) && target.indexOf("@") < 0) {
+									if (conferenceMatches.length === 0) {
+										mainItem.say(qsTr("abratel_dial_no_contact_found"), true)
+										return
+									}
+									target = conferenceMatches[0].numero
+								}
+								transferField.text = ""
+								mainItem.startConference(card, target)
+								return
+							}
 							if (showNewCall) {
 								showNewCall = false
 								transferField.text = ""
@@ -4575,6 +4907,7 @@ Item {
 									Layout.preferredWidth: 1
 									enabled: card.running
 									//: "Mudo"
+									shrinkToFit: true
 									label: qsTr("abratel_call_mute")
 									baseColor: DefaultStyle.grey_0
 									iconSource: AppIcons.microphoneSlash
@@ -4586,6 +4919,7 @@ Item {
 									Layout.preferredWidth: 1
 									enabled: card.running
 									//: "Espera"
+									shrinkToFit: true
 									label: qsTr("abratel_call_hold")
 									baseColor: DefaultStyle.grey_0
 									iconSource: AppIcons.phonePause
@@ -4597,12 +4931,14 @@ Item {
 									Layout.preferredWidth: 1
 									enabled: card.running
 									//: "Transferir"
+									shrinkToFit: true
 									label: qsTr("abratel_call_transfer")
 									baseColor: DefaultStyle.grey_0
 									iconSource: AppIcons.transferCall
 									checked: card.showTransfer
 									onClicked: {
 										card.showNewCall = false
+										card.showConference = false
 										card.showTransfer = !card.showTransfer
 										transferField.text = ""
 									}
@@ -4615,6 +4951,7 @@ Item {
 									Layout.preferredWidth: 1
 									enabled: card.running
 									//: "Cancelar transferência"
+									shrinkToFit: true
 									label: qsTr("abratel_call_transfer_cancel")
 									labelSize: 11
 									baseColor: DefaultStyle.grey_0
@@ -4631,6 +4968,7 @@ Item {
 									Layout.preferredWidth: 1
 									enabled: card.running
 									//: "Teclado"
+									shrinkToFit: true
 									label: qsTr("abratel_call_keypad")
 									baseColor: DefaultStyle.grey_0
 									iconSource: AppIcons.dialer
@@ -4645,6 +4983,7 @@ Item {
 									Layout.preferredWidth: 1
 									enabled: card.recording || (card.running && card.call.core.recordable)
 									//: "Gravar" / "Parar gravação"
+									shrinkToFit: true
 									label: card.recording ? qsTr("abratel_call_record_stop") : qsTr("abratel_call_record")
 									iconSource: AppIcons.recordFill
 									baseColor: card.recording ? mainItem.cRed : DefaultStyle.grey_0
@@ -4657,13 +4996,38 @@ Item {
 									Layout.preferredWidth: 1
 									enabled: card.running && !card.transferSent
 									//: "Nova chamada"
+									shrinkToFit: true
 									label: qsTr("abratel_call_new_call")
 									baseColor: DefaultStyle.grey_0
 									iconSource: AppIcons.phone
 									checked: card.showNewCall
 									onClicked: {
 										card.showTransfer = false
+										card.showConference = false
 										card.showNewCall = !card.showNewCall
+										transferField.text = ""
+									}
+								}
+								// 69: conference with one more person: asks for the number / contact, this call goes on
+								// hold while the other is called and the two are joined when the other ANSWERS
+								FlatButton {
+									objectName: "callConferenceButton"
+									visible: mainItem.featMulticall
+									Layout.fillWidth: true
+									Layout.preferredWidth: 1
+									enabled: card.running && !card.transferSent
+									shrinkToFit: true
+									//: "Conferência"
+									label: qsTr("abratel_call_conference")
+									baseColor: DefaultStyle.grey_0
+									iconSource: AppIcons.userPlus
+									checked: card.showConference
+									onClicked: {
+										card.showTransfer = false
+										card.showNewCall = false
+										card.showConference = !card.showConference
+										if (card.showConference)
+											card.showPad = true
 										transferField.text = ""
 									}
 								}
@@ -4683,10 +5047,11 @@ Item {
 									objectName: "callNumberInput"
 									selectByMouse: true
 									//: "Transferir para (número)" / "Ligar para (número)"
-									placeholderText: card.showNewCall ? qsTr("abratel_call_new_call_to") : qsTr("abratel_call_transfer_to")
+									//: "Número ou nome" (conferência)
+									placeholderText: card.showConference ? qsTr("abratel_call_conference_to") : card.showNewCall ? qsTr("abratel_call_new_call_to") : qsTr("abratel_call_transfer_to")
 									placeholderTextColor: DefaultStyle.main2_400
 									Accessible.name: placeholderText
-									background: Rectangle { radius: 6; border.width: 1; border.color: transferField.activeFocus ? mainItem.cBrand : mainItem.cLine }
+									background: Rectangle { radius: 6; color: DefaultStyle.grey_0; border.width: 1; border.color: transferField.activeFocus ? mainItem.cBrand : mainItem.cLine }
 									onAccepted: card.submitInput()
 								}
 								FlatButton {
@@ -4696,6 +5061,71 @@ Item {
 									labelColor: DefaultStyle.grey_0
 									onClicked: card.submitInput()
 								}
+							}
+							// 69: conference: contacts found by the name typed (a click calls that one); and what happens next
+							Column {
+								visible: card.inputOpen && card.showConference
+								Layout.fillWidth: true
+								spacing: 2
+								Repeater {
+									model: card.conferenceMatches
+									Rectangle {
+										id: confMatch
+										required property var modelData
+										width: parent.width
+										height: 30
+										radius: 5
+										color: confMatchArea.containsMouse ? mainItem.cPick : DefaultStyle.grey_0
+										Accessible.role: Accessible.Button
+										Accessible.name: confMatch.modelData.nome + " " + confMatch.modelData.numero
+										Accessible.onPressAction: mainItem.startConference(card, confMatch.modelData.numero)
+										Text {
+											anchors.left: parent.left
+											anchors.right: parent.right
+											anchors.leftMargin: 8
+											anchors.rightMargin: 8
+											anchors.verticalCenter: parent.verticalCenter
+											text: confMatch.modelData.nome + "  ·  " + confMatch.modelData.numero
+											color: mainItem.cText
+											font.pixelSize: 12
+											elide: Text.ElideRight
+											maximumLineCount: 1
+										}
+										MouseArea {
+											id: confMatchArea
+											anchors.fill: parent
+											hoverEnabled: true
+											cursorShape: Qt.PointingHandCursor
+											onClicked: {
+												transferField.text = ""
+												mainItem.startConference(card, confMatch.modelData.numero)
+											}
+										}
+									}
+								}
+								Text {
+									objectName: "conferenceHint"
+									width: parent.width
+									//: "Digite o número ou o nome, ou escolha em Contatos. Quando atender, as chamadas se juntam."
+									text: qsTr("abratel_call_conference_hint")
+									Accessible.name: text
+									color: mainItem.cMuted
+									font.pixelSize: 11
+									wrapMode: Text.WordWrap
+								}
+							}
+							Text {
+								objectName: "conferenceJoiningHint"
+								visible: mainItem.confSecond === card && !card.ended
+								Layout.fillWidth: true
+								horizontalAlignment: Text.AlignHCenter
+								//: "Ao atender, entra na conferência"
+								text: qsTr("abratel_conference_joining_hint")
+								Accessible.name: text
+								color: mainItem.cBrand
+								font.pixelSize: 11
+								font.weight: 600
+								wrapMode: Text.WordWrap
 							}
 							RowLayout {
 								visible: card.showTransfer && card.transferSent && !card.ended
@@ -4800,8 +5230,11 @@ Item {
 			}
 		}
 
-		// --- Status line: "Ramal 928 · Conectado" (never the server) ---
+		// --- Status line (69): state of the account in use: [badge] 928 · Conectado. Green + check = registered, yellow
+		//     + clock = connecting / trying again, red + cross = out (no network, registration refused). A click shows
+		//     why in one sentence and the accounts, each with its own state (and switches the account). Never the server. ---
 		Rectangle {
+			id: statusBar
 			Layout.fillWidth: true
 			Layout.preferredHeight: 24
 			color: DefaultStyle.grey_100
@@ -4815,28 +5248,46 @@ Item {
 				anchors.fill: parent
 				anchors.leftMargin: mainItem.pad
 				anchors.rightMargin: mainItem.pad
-				spacing: 6
-				Rectangle {
-					Layout.preferredWidth: 8
-					Layout.preferredHeight: 8
-					radius: 4
-					color: mainItem.registered ? mainItem.cGreen : mainItem.regState === LinphoneEnums.RegistrationState.Failed ? mainItem.cRed : DefaultStyle.main2_400
+				spacing: 5
+				StatusBadge {
+					objectName: "statusBadge"
+					Layout.preferredWidth: 14
+					Layout.preferredHeight: 14
+					visible: mainItem.account !== null
+					level: mainItem.status.level
 				}
+				// the extension, always whole
 				Text {
-					Layout.fillWidth: true
+					objectName: "statusExtension"
+					visible: mainItem.notice.length === 0 && mainItem.extension.length > 0
+					text: mainItem.extension
+					color: mainItem.cText
+					font.pixelSize: 11
+					font.weight: 700
+					maximumLineCount: 1
+				}
+				// the state in two words, always whole; a notice of the app takes the place of everything for a moment
+				Text {
 					objectName: "statusLine"
-					//: "Ramal %1"
-					text: mainItem.notice.length > 0 ? mainItem.notice :
-						  (mainItem.customName(mainItem.account).length > 0 || mainItem.manualInfo(mainItem.account) ? mainItem.accountLabel(mainItem.account) + "  ·  "
-						   : mainItem.extension.length > 0 ? qsTr("abratel_status_extension").arg(mainItem.extension) + "  ·  " : "") + mainItem.regText
+					Layout.fillWidth: mainItem.notice.length > 0
+					text: mainItem.notice.length > 0 ? mainItem.notice : (mainItem.extension.length > 0 ? "·  " : "") + mainItem.regText
 					color: mainItem.notice.length > 0 && mainItem.noticeIsError ? mainItem.cRed : mainItem.cText
 					font.pixelSize: 11
 					maximumLineCount: 1
 					elide: Text.ElideRight
 				}
-				// more than one account: the status line is the account switcher
+				// the name the user gave to the account (or the account added by hand): what is left of the line
+				Text {
+					objectName: "statusName"
+					Layout.fillWidth: true
+					visible: mainItem.notice.length === 0
+					text: mainItem.customName(mainItem.account).length > 0 || mainItem.manualInfo(mainItem.account) ? "·  " + mainItem.accountLabel(mainItem.account) : ""
+					color: mainItem.cMuted
+					font.pixelSize: 11
+					maximumLineCount: 1
+					elide: Text.ElideRight
+				}
 				EffectImage {
-					visible: accountProxy.count > 1
 					Layout.preferredWidth: 10
 					Layout.preferredHeight: 10
 					rotation: 180
@@ -4887,7 +5338,7 @@ Item {
 						cursorShape: Qt.PointingHandCursor
 						onClicked: mainItem.reconnect()
 					}
-					Control.ToolTip {
+					ThemedTip {
 						visible: reconnectArea.containsMouse
 						delay: 500
 						popupType: Control.Popup.Item
@@ -4897,56 +5348,118 @@ Item {
 				}
 			}
 			MouseArea {
+				id: statusArea
 				anchors.fill: parent
 				anchors.rightMargin: 34
-				enabled: accountProxy.count > 1
+				enabled: mainItem.account !== null
 				cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
 				Accessible.role: Accessible.Button
-				//: "Trocar de conta"
-				Accessible.name: qsTr("abratel_account_switch")
+				//: "Estado do ramal %1: %2"
+				Accessible.name: qsTr("abratel_status_accessible").arg(mainItem.extension).arg(mainItem.regText)
+				Accessible.onPressAction: accountSwitcher.opened ? accountSwitcher.close() : accountSwitcher.open()
 				onClicked: accountSwitcher.opened ? accountSwitcher.close() : accountSwitcher.open()
 			}
 			Control.Popup {
 				id: accountSwitcher
+				objectName: "statusPopup"
 				popupType: Control.Popup.Item
+				// (a click on the status line itself closes it through the toggle below; Esc closes it too)
+				closePolicy: Control.Popup.CloseOnEscape | Control.Popup.CloseOnPressOutsideParent
+				focus: true
+				onClosed: mainItem.grabFocus()
 				x: 4
 				y: -height - 2
 				width: parent.width - 8
-				padding: 4
+				padding: 6
 				contentItem: Column {
-					spacing: 2
+					spacing: 4
+					// why: one sentence about the account in use
+					Text {
+						objectName: "statusReason"
+						width: accountSwitcher.availableWidth
+						text: mainItem.status.reason
+						Accessible.name: text
+						color: mainItem.status.level === "off" ? mainItem.cRed : mainItem.cText
+						font.pixelSize: 12
+						font.weight: 600
+						wrapMode: Text.WordWrap
+					}
+					// refused: the way out is a new activation
+					FlatButton {
+						visible: mainItem.status.refused === true
+						width: accountSwitcher.availableWidth
+						height: 28
+						//: "Configurar o ramal"
+						label: qsTr("abratel_status_setup")
+						baseColor: mainItem.cBrand
+						labelColor: DefaultStyle.grey_0
+						onClicked: {
+							accountSwitcher.close()
+							mainItem.openActivation()
+						}
+					}
+					Rectangle {
+						width: accountSwitcher.availableWidth
+						height: 1
+						color: mainItem.cLine
+					}
+					Text {
+						visible: accountProxy.count > 1
+						width: accountSwitcher.availableWidth
+						//: "Trocar de conta"
+						text: qsTr("abratel_account_switch")
+						color: mainItem.cMuted
+						font.pixelSize: 11
+						wrapMode: Text.WordWrap
+					}
 					Repeater {
 						model: accountProxy
 						Rectangle {
 							id: switchRow
 							property var acc: modelData
 							property bool isDefault: acc && acc.core && acc.core.isDefaultAccount
+							property var st: mainItem.accountStatus(acc)
 							width: accountSwitcher.availableWidth
-							height: 28
+							height: switchColumn.implicitHeight + 8
 							radius: 5
 							color: switchArea.containsMouse ? mainItem.cKey : "transparent"
-							Rectangle {
+							Accessible.role: Accessible.Button
+							Accessible.name: switchLabel.text + ": " + switchRow.st.brief
+							Accessible.onPressAction: switchArea.clicked(null)
+							StatusBadge {
 								id: switchDot
 								anchors.left: parent.left
-								anchors.leftMargin: 8
+								anchors.leftMargin: 6
 								anchors.verticalCenter: parent.verticalCenter
-								width: 8
-								height: 8
-								radius: 4
-								color: mainItem.accountStateColor(switchRow.acc)
+								width: 14
+								height: 14
+								level: switchRow.st.level
 							}
-							Text {
+							Column {
+								id: switchColumn
 								anchors.left: switchDot.right
 								anchors.leftMargin: 8
 								anchors.right: parent.right
-								anchors.rightMargin: 8
+								anchors.rightMargin: 6
 								anchors.verticalCenter: parent.verticalCenter
-								text: mainItem.accountLabel(switchRow.acc)
-								color: switchRow.isDefault ? mainItem.cBrand : mainItem.cText
-								font.pixelSize: 12
-								font.weight: switchRow.isDefault ? 700 : 400
-								elide: Text.ElideRight
-								maximumLineCount: 1
+								Text {
+									id: switchLabel
+									width: parent.width
+									text: mainItem.accountLabel(switchRow.acc)
+									color: switchRow.isDefault ? mainItem.cBrand : mainItem.cText
+									font.pixelSize: 12
+									font.weight: switchRow.isDefault ? 700 : 400
+									elide: Text.ElideRight
+									maximumLineCount: 1
+								}
+								Text {
+									width: parent.width
+									text: switchRow.st.brief
+									color: mainItem.cMuted
+									font.pixelSize: 11
+									elide: Text.ElideRight
+									maximumLineCount: 1
+								}
 							}
 							MouseArea {
 								id: switchArea
@@ -4954,7 +5467,10 @@ Item {
 								hoverEnabled: true
 								cursorShape: Qt.PointingHandCursor
 								onClicked: {
-									switchRow.acc.core.lSetDefaultAccount()
+									if (!switchRow.isDefault) {
+										console.info("[Abratel] contas: troca para " + mainItem.accountLabel(switchRow.acc))
+										switchRow.acc.core.lSetDefaultAccount()
+									}
 									accountSwitcher.close()
 								}
 							}
@@ -5004,7 +5520,46 @@ Item {
 				auxWindow.close()
 			}
 		}
-		onVisibleChanged: if (visible) auxScope.forceActiveFocus()
+		onVisibleChanged: {
+			if (visible) {
+				auxScope.forceActiveFocus()
+				UtilsCpp.abratelDarkTitleBar(auxWindow, DefaultStyle.dark)
+				auxWindowTitleBar.restart()
+			}
+		}
+		// Abratel 69: theme. The palette of the window (inherited by the menus, tips, scroll bars and text fields that
+		// keep the look of the style) and the title bar follow the theme of the app, never the one of Windows directly.
+		palette.window: DefaultStyle.grey_0
+		palette.windowText: DefaultStyle.main2_700
+		palette.base: DefaultStyle.grey_0
+		palette.alternateBase: DefaultStyle.grey_100
+		palette.text: DefaultStyle.main2_700
+		palette.button: DefaultStyle.grey_100
+		palette.buttonText: DefaultStyle.main2_700
+		palette.brightText: DefaultStyle.grey_0
+		palette.placeholderText: DefaultStyle.main2_400
+		palette.highlight: DefaultStyle.main1_500_main
+		palette.highlightedText: DefaultStyle.grey_0
+		palette.toolTipBase: DefaultStyle.main2_200
+		palette.toolTipText: DefaultStyle.main2_700
+		palette.light: DefaultStyle.main2_100
+		palette.midlight: DefaultStyle.main2_200
+		palette.mid: DefaultStyle.main2_300
+		palette.dark: DefaultStyle.main2_400
+		palette.shadow: DefaultStyle.grey_1000
+		palette.link: DefaultStyle.main1_500_main
+		Timer {
+			id: auxWindowTitleBar
+			interval: 250
+			onTriggered: if (auxWindow.visible) UtilsCpp.abratelDarkTitleBar(auxWindow, DefaultStyle.dark)
+		}
+		Connections {
+			target: DefaultStyle
+			function onDarkChanged() {
+				if (auxWindow.visible) UtilsCpp.abratelDarkTitleBar(auxWindow, DefaultStyle.dark)
+				auxWindowTitleBar.restart()
+			}
+		}
 		Loader {
 			parent: auxScope
 			anchors.fill: parent

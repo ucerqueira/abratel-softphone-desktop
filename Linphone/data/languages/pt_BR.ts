@@ -1446,6 +1446,26 @@
 <context>
     <name>CallSettingsLayout</name>
     <message>
+        <source>abratel_settings_theme_title</source>
+        <translation>Tema</translation>
+    </message>
+    <message>
+        <source>abratel_settings_theme_subtitle</source>
+        <translation>Cores do %1: claras, escuras ou as mesmas do Windows. Muda na hora, sem reiniciar.</translation>
+    </message>
+    <message>
+        <source>abratel_settings_theme_light</source>
+        <translation>Claro</translation>
+    </message>
+    <message>
+        <source>abratel_settings_theme_dark</source>
+        <translation>Escuro</translation>
+    </message>
+    <message>
+        <source>abratel_settings_theme_system</source>
+        <translation>Igual ao Windows</translation>
+    </message>
+    <message>
         <source>abratel_settings_call_waiting_subtitle</source>
         <translation>Desligado: quem ligar enquanto você está numa chamada recebe sinal de ocupado</translation>
     </message>
@@ -8322,6 +8342,74 @@ Failed to create 1-1 conversation with %1 !</extracomment>
 </context>
 <context>
     <name>AbratelMainLayout</name>
+    <message>
+        <source>abratel_status_no_internet</source>
+        <translation>Sem internet</translation>
+    </message>
+    <message>
+        <source>abratel_status_refused</source>
+        <translation>Senha recusada</translation>
+    </message>
+    <message>
+        <source>abratel_status_reason_ok</source>
+        <translation>O ramal está conectado e pronto para fazer e receber chamadas.</translation>
+    </message>
+    <message>
+        <source>abratel_status_reason_connecting</source>
+        <translation>Conectando… aguarde alguns segundos.</translation>
+    </message>
+    <message>
+        <source>abratel_status_reason_no_internet</source>
+        <translation>Sem internet: confira o cabo de rede ou o Wi-Fi deste computador.</translation>
+    </message>
+    <message>
+        <source>abratel_status_reason_refused</source>
+        <translation>Senha recusada — configure o ramal novamente.</translation>
+    </message>
+    <message>
+        <source>abratel_status_reason_rejected</source>
+        <translation>O servidor recusou o registro do ramal (código %1).</translation>
+    </message>
+    <message>
+        <source>abratel_status_reason_no_answer</source>
+        <translation>O servidor não respondeu: confira a internet.</translation>
+    </message>
+    <message>
+        <source>abratel_status_reason_disconnected</source>
+        <translation>O ramal está desconectado.</translation>
+    </message>
+    <message>
+        <source>abratel_status_accessible</source>
+        <translation>Estado do ramal %1: %2</translation>
+    </message>
+    <message>
+        <source>abratel_status_setup</source>
+        <translation>Configurar o ramal</translation>
+    </message>
+    <message>
+        <source>abratel_call_conference</source>
+        <translation>Conferência</translation>
+    </message>
+    <message>
+        <source>abratel_call_conference_to</source>
+        <translation>Número ou nome</translation>
+    </message>
+    <message>
+        <source>abratel_call_conference_hint</source>
+        <translation>Digite o número ou o nome, ou escolha em Contatos. Esta chamada fica em espera e, quando a outra pessoa atender, as duas se juntam sozinhas.</translation>
+    </message>
+    <message>
+        <source>abratel_conference_joining_hint</source>
+        <translation>Ao atender, entra na conferência</translation>
+    </message>
+    <message>
+        <source>abratel_conference_not_answered</source>
+        <translation>Sem resposta: chamada retomada</translation>
+    </message>
+    <message>
+        <source>abratel_conference_started</source>
+        <translation>Conferência iniciada</translation>
+    </message>
     <message>
         <source>abratel_support_with_log</source>
         <translation>Enviar também o registro (log)</translation>
