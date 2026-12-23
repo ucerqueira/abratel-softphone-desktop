@@ -215,7 +215,7 @@ public:
 	Q_INVOKABLE static QVariantList abratelRecordings();
 	Q_INVOKABLE static QString abratelReadTextFile(const QUrl &url);
 	Q_INVOKABLE static bool abratelWriteTextFile(const QUrl &url, const QString &text);
-	Q_INVOKABLE static QVariantMap abratelSupportData(bool withFiles);
+	Q_INVOKABLE static QVariantMap abratelSupportData(bool withFiles, bool withLog = false);
 	// [abratel] <name> of the config (1 / 0), read once from the file; for the pieces that can be turned off
 	Q_INVOKABLE static bool abratelFlag(const QString &name, bool defaultValue);
 	// Abratel 65: "Sobre" (version 65, Linphone base, SDK, Qt, build date and commit)

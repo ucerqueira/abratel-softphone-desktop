@@ -88,6 +88,10 @@ public:
 
 		QHash<QString, Argument> mArgsScheme;
 
+		const QString &getFunctionName() const {
+			return mFunctionName;
+		}
+
 	private:
 		QString mFunctionName;
 		const char *mFunctionDescription;

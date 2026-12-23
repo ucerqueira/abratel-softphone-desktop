@@ -75,7 +75,8 @@ Popup {
 	}
 	Timer {
 		id: autoClosePopup
-		interval: 5000
+		// Abratel 68: an error stays longer (it has to be read)
+		interval: mainItem.isSuccess ? 5000 : 10000
 		onTriggered: {
 			var focusItem = mainItem.contentItem.Window.activeFocusItem
 			if (focusItem && Utils.isDescendant(focusItem, descriptionLinks))
@@ -84,8 +85,11 @@ Popup {
 				mainItem.close()
 		}
 	}
+	// Abratel 68: in the narrow main window the popup keeps inside the window (no icon, text as wide as it fits)
+	readonly property real hostWidth: contentItem.Window.window ? contentItem.Window.window.width : 600
+	readonly property bool narrowHost: hostWidth < 420
 	contentItem: RowLayout {
-        spacing: Utils.getSizeWithScreenRatio(24)
+        spacing: mainItem.narrowHost ? 0 : Utils.getSizeWithScreenRatio(24)
 		focus: true
 		Keys.onEscapePressed: event => {
 			mainItem.close()
@@ -94,6 +98,7 @@ Popup {
 		Accessible.role: Accessible.AlertMessage
 		Accessible.name: mainItem.accessibleMessage
 		EffectImage {
+			visible: !mainItem.narrowHost
 			imageSource: mainItem.isSuccess ? AppIcons.smiley : AppIcons.smileySad
 			colorizationColor: mainItem.isSuccess ? DefaultStyle.success_500_main : DefaultStyle.danger_500_main
             Layout.preferredWidth: Utils.getSizeWithScreenRatio(32)
@@ -102,6 +107,7 @@ Popup {
             height: Utils.getSizeWithScreenRatio(32)
 		}
 		Rectangle {
+			visible: !mainItem.narrowHost
             Layout.preferredWidth: Utils.getSizeWithScreenRatio(1)
 			Layout.preferredHeight: parent.height
 			color: DefaultStyle.main2_200
@@ -136,7 +142,8 @@ Popup {
 			Text {
 				Layout.alignment: Qt.AlignHCenter
 				Layout.fillWidth: true
-                Layout.maximumWidth: Utils.getSizeWithScreenRatio(300)
+                Layout.maximumWidth: mainItem.narrowHost ? Math.max(120, mainItem.hostWidth - Utils.getSizeWithScreenRatio(76))
+                                                         : Utils.getSizeWithScreenRatio(300)
 				text: mainItem.description
 				textFormat: Text.RichText
 				wrapMode: Text.WordWrap

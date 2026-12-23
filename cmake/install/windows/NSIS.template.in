@@ -20,6 +20,9 @@
   Var INSTALL_DESKTOP
   Var IS_DEFAULT_INSTALLDIR
   Var WAS_RUNNING ; Abratel: "1" when the installer had to close the running application
+  Var FRESH_INSTALL ; Abratel 68: "1" when no previous version was installed
+  Var HAD_DESKTOP ; Abratel 68: "1" when the Desktop shortcut was there before this installation
+  Var DESKTOP_TEXT ; Abratel 68: text of the "Desktop shortcut" option of the last page
 ;--------------------------------
 ;Include Modern UI
 
@@ -639,11 +642,19 @@ FunctionEnd
   !define MUI_STARTMENUPAGE_REGISTRY_ROOT "SHCTX"
   !define MUI_STARTMENUPAGE_REGISTRY_KEY "Software\@CPACK_PACKAGE_VENDOR@\@CPACK_PACKAGE_INSTALL_REGISTRY_KEY@"
   !define MUI_STARTMENUPAGE_REGISTRY_VALUENAME "Start Menu Folder"
+  ; Abratel 68: the folder is always the plain name of the application. Without this the default is the title of
+  ; the installer ("<name> <version>"), and the value remembered from an older installation is dropped in .onInit.
+  !define MUI_STARTMENUPAGE_DEFAULTFOLDER "@CPACK_NSIS_DISPLAY_NAME@"
   !insertmacro MUI_PAGE_STARTMENU Application $STARTMENU_FOLDER
 
   @CPACK_NSIS_PAGE_COMPONENTS@
 
   !insertmacro MUI_PAGE_INSTFILES
+  ; Abratel 68: last page, "Create a Desktop shortcut", ticked by default (the second tick box of the page, the one
+  ; NSIS calls "show readme", is used for it)
+  !define MUI_FINISHPAGE_SHOWREADME ""
+  !define MUI_FINISHPAGE_SHOWREADME_TEXT "$DESKTOP_TEXT"
+  !define MUI_FINISHPAGE_SHOWREADME_FUNCTION createDesktopShortcut
   !insertmacro MUI_PAGE_FINISH
 
   !insertmacro MUI_UNPAGE_CONFIRM
@@ -724,15 +735,32 @@ Section "-Core installation"
   
   ; Abratel: close the running application and remove the previous version, without asking anything
   Call closeRunningApp
+  ; Abratel 68: was the Desktop shortcut there? (the uninstaller of the previous version may remove it)
+  StrCpy $HAD_DESKTOP "0"
+  IfFileExists "$DESKTOP\@CPACK_NSIS_DISPLAY_NAME@.lnk" 0 +2
+    StrCpy $HAD_DESKTOP "1"
+  StrCpy $FRESH_INSTALL "1"
   ReadRegStr $0 HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\@CPACK_PACKAGE_INSTALL_REGISTRY_KEY@" "UninstallString"
   StrCmp $0 "" previousVersionDone
   IfFileExists "$0" 0 previousVersionDone
+  StrCpy $FRESH_INSTALL "0"
   StrLen $2 "\Uninstall.exe"
   StrCpy $3 $0 -$2 # remove "\Uninstall.exe" from UninstallString to get path
   DetailPrint "Removing the previous version ($3)"
   ClearErrors
   ExecWait '"$0" /S _?=$3' ;silent; "_?=" makes it run in place, so ExecWait really waits for it
   previousVersionDone:
+  ClearErrors
+
+  ; Abratel 68: Start Menu folders of older versions that carried the version in the name ("<name> 6.2.5.4",
+  ; "<name> 66"), for all users and for the current user. The folder is now always "<name>".
+  Push "$SMPROGRAMS"
+  Call removeVersionedStartMenu
+  SetShellVarContext current
+  Push "$SMPROGRAMS"
+  Call removeVersionedStartMenu
+  StrCmp $SV_ALLUSERS "AllUsers" 0 +2
+    SetShellVarContext all
   ClearErrors
 
   Delete "$INSTDIR\*.*"
@@ -825,6 +853,14 @@ Section "-Core installation"
 
   !insertmacro MUI_STARTMENU_WRITE_END
 
+  ; Abratel 68: Desktop shortcut. With the pages it is the tick box of the last page (ticked by default). In a silent
+  ; installation (/S, no pages): created on a first installation, kept if it was there before an update.
+  IfSilent 0 desktopShortcutDone
+  StrCmp $FRESH_INSTALL "1" +2 0
+  StrCmp $HAD_DESKTOP "1" 0 desktopShortcutDone
+    Call createDesktopShortcut
+  desktopShortcutDone:
+
 @CPACK_NSIS_EXTRA_INSTALL_COMMANDS@
 
 SectionEnd
@@ -836,6 +872,47 @@ Section "-Add to path"
     Call AddToPath
   doNotAddToPath:
 SectionEnd
+
+;--------------------------------
+; Abratel 68: Desktop shortcut "<name>" (last page of the installer, or silent installation)
+Function createDesktopShortcut
+  CreateShortCut "$DESKTOP\@CPACK_NSIS_DISPLAY_NAME@.lnk" "$INSTDIR\bin\@CPACK_NSIS_MUI_FINISHPAGE_RUN@" "" "$INSTDIR\bin\@CPACK_NSIS_MUI_FINISHPAGE_RUN@" 0
+FunctionEnd
+
+; Abratel 68: removes the folders "<name> <digit...>" (name + version) of the Start Menu folder on the stack
+Function removeVersionedStartMenu
+  Pop $R1
+  StrLen $R4 "@CPACK_NSIS_DISPLAY_NAME@ "
+  ClearErrors
+  FindFirst $R2 $R3 "$R1\@CPACK_NSIS_DISPLAY_NAME@ *"
+  IfErrors removeVersionedDone
+  removeVersionedLoop:
+    StrCmp $R3 "" removeVersionedClose
+    StrCpy $R5 $R3 1 $R4 ; first character after "<name> "
+    StrCmp $R5 "0" removeVersionedThis
+    StrCmp $R5 "1" removeVersionedThis
+    StrCmp $R5 "2" removeVersionedThis
+    StrCmp $R5 "3" removeVersionedThis
+    StrCmp $R5 "4" removeVersionedThis
+    StrCmp $R5 "5" removeVersionedThis
+    StrCmp $R5 "6" removeVersionedThis
+    StrCmp $R5 "7" removeVersionedThis
+    StrCmp $R5 "8" removeVersionedThis
+    StrCmp $R5 "9" removeVersionedThis
+    Goto removeVersionedNext
+    removeVersionedThis:
+    IfFileExists "$R1\$R3\*.*" 0 removeVersionedNext
+    DetailPrint "Removing the old Start Menu folder ($R3)"
+    RMDir /r "$R1\$R3"
+    removeVersionedNext:
+    ClearErrors
+    FindNext $R2 $R3
+    IfErrors removeVersionedClose removeVersionedLoop
+  removeVersionedClose:
+  FindClose $R2
+  removeVersionedDone:
+  ClearErrors
+FunctionEnd
 
 ;--------------------------------
 ; Create custom pages
@@ -958,6 +1035,8 @@ Section "Uninstall"
   RMDir /r "$INSTDIR"
 
   Delete "$SMPROGRAMS\$MUI_TEMP\Uninstall.lnk"
+  ; Abratel 68: the Desktop shortcut made by the installer
+  Delete "$DESKTOP\@CPACK_NSIS_DISPLAY_NAME@.lnk"
 @CPACK_NSIS_DELETE_ICONS@
 @CPACK_NSIS_DELETE_ICONS_EXTRA@
 
@@ -1016,6 +1095,18 @@ SectionEnd
 
 Function .onInit
   StrCpy $WAS_RUNNING "0"
+  StrCpy $FRESH_INSTALL "0"
+  StrCpy $HAD_DESKTOP "0"
+  ; Abratel 68: text of the Desktop shortcut option (Portuguese when the installer runs in Portuguese: 1046 / 2070)
+  StrCpy $DESKTOP_TEXT "Create a Desktop shortcut"
+  StrCmp $LANGUAGE "1046" 0 +2
+    StrCpy $DESKTOP_TEXT "Criar um atalho no Desktop"
+  StrCmp $LANGUAGE "2070" 0 +2
+    StrCpy $DESKTOP_TEXT "Criar um atalho no Desktop"
+  ; Abratel 68: the Start Menu folder remembered from an older installation ("<name> 6.2.5.4") is forgotten: the
+  ; folder is always "<name>" (MUI_STARTMENUPAGE_DEFAULTFOLDER)
+  DeleteRegValue HKLM "Software\@CPACK_PACKAGE_VENDOR@\@CPACK_PACKAGE_INSTALL_REGISTRY_KEY@" "Start Menu Folder"
+  DeleteRegValue HKCU "Software\@CPACK_PACKAGE_VENDOR@\@CPACK_PACKAGE_INSTALL_REGISTRY_KEY@" "Start Menu Folder"
   ; Abratel: no "close the application" nor "uninstall the old version first" questions here: both are done
   ; silently by the installation itself (section "-Core installation")
 

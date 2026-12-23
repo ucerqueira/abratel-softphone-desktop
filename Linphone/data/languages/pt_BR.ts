@@ -664,6 +664,18 @@
 <context>
     <name>App</name>
     <message>
+        <source>abratel_activation_link_used</source>
+        <translation>Este link já foi usado ou venceu. Peça outro no Portal do Cliente.</translation>
+    </message>
+    <message>
+        <source>abratel_activation_no_network</source>
+        <translation>Não foi possível baixar a ativação. Verifique a internet e tente novamente.</translation>
+    </message>
+    <message>
+        <source>abratel_activation_failed</source>
+        <translation>Não foi possível ativar com este link (%1). Peça outro no Portal do Cliente.</translation>
+    </message>
+    <message>
         <location filename="../../core/App.cpp" line="356"/>
         <source>remote_provisioning_dialog</source>
         <extracomment>Voulez-vous télécharger et appliquer la configuration depuis cette adresse ?</extracomment>
@@ -4680,6 +4692,10 @@ Expiração: %1</translation>
 <context>
     <name>MainWindow</name>
     <message>
+        <source>abratel_activating</source>
+        <translation>Ativando o ramal…</translation>
+    </message>
+    <message>
         <location filename="../../view/Page/Window/Main/MainWindow.qml" line="41"/>
         <source>information_popup_connexion_succeed_title</source>
         <extracomment>&quot;Connexion réussie&quot;</extracomment>
@@ -8307,6 +8323,30 @@ Failed to create 1-1 conversation with %1 !</extracomment>
 <context>
     <name>AbratelMainLayout</name>
     <message>
+        <source>abratel_support_with_log</source>
+        <translation>Enviar também o registro (log)</translation>
+    </message>
+    <message>
+        <source>abratel_toggle_auto_answer_on</source>
+        <translation>✓ Atende sozinho: ligado</translation>
+    </message>
+    <message>
+        <source>abratel_auto_answer_now_on</source>
+        <translation>Atender sozinho ligado: as chamadas serão atendidas automaticamente</translation>
+    </message>
+    <message>
+        <source>abratel_auto_answer_now_off</source>
+        <translation>Atender sozinho desligado</translation>
+    </message>
+    <message>
+        <source>abratel_pin_hint</source>
+        <translation>Para fixar na barra de tarefas, clique com o botão direito no ícone do %1 e escolha Fixar na barra de tarefas.</translation>
+    </message>
+    <message>
+        <source>abratel_pin_hint_ok</source>
+        <translation>Entendi</translation>
+    </message>
+    <message>
         <source>abratel_resend_button</source>
         <translation>Receber nova configuração por e-mail</translation>
     </message>
@@ -9056,7 +9096,7 @@ Ida e volta: %7 ms</translation>
     </message>
     <message>
         <source>abratel_support_technical_note</source>
-        <translation>* obrigatório. Enviaremos junto dados técnicos do aplicativo (configuração sem senhas e registros).</translation>
+        <translation>* obrigatório. Enviaremos junto dados técnicos do aplicativo (configuração sem senhas).</translation>
     </message>
     <message>
         <source>abratel_tab_recordings</source>

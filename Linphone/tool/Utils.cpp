@@ -903,7 +903,7 @@ bool Utils::abratelFlag(const QString &name, bool defaultValue) {
 	return values.value(name) != "0";
 }
 
-QVariantMap Utils::abratelSupportData(bool withFiles) {
+QVariantMap Utils::abratelSupportData(bool withFiles, bool withLog) {
 	QVariantMap out;
 	QFile rc(Paths::getConfigFilePath());
 	QString config;
@@ -932,19 +932,29 @@ QVariantMap Utils::abratelSupportData(bool withFiles) {
 	out["rede"] = networks.join("; ");
 	if (!withFiles) return out;
 	out["config"] = QString::fromLatin1(abratelCleanConfig(config).toUtf8().toBase64());
-	// logs of the app, newest last, as much of the end as fits in 1.4 MB compressed
+	// 68: the log only goes when the user ticks "Enviar também o registro (log)" (off by default); without it the
+	// log files are not even opened. And only the end of it goes: the most recent ~300 KB of each of the two newest
+	// files, cut at the start of a line (sending the whole log took ~25 s).
+	if (!withLog) return out;
+	static const qint64 tail = 300 * 1024;
 	QByteArray logs;
 	QDir logDir(Paths::getLogsDirPath());
 	auto files = logDir.entryInfoList({"*.log", "*.txt"}, QDir::Files, QDir::Time | QDir::Reversed);
+	while (files.size() > 2)
+		files.removeFirst(); // (oldest first: the two newest stay, newest last)
 	for (const auto &f : files) {
 		QFile lf(f.absoluteFilePath());
 		if (!lf.open(QIODevice::ReadOnly)) continue;
-		if (lf.size() > 6 * 1024 * 1024) lf.seek(lf.size() - 6 * 1024 * 1024);
+		QByteArray part;
+		if (lf.size() > tail) {
+			lf.seek(lf.size() - tail);
+			part = lf.readAll();
+			const int nl = part.indexOf('\n');
+			if (nl >= 0) part = part.mid(nl + 1);
+		} else part = lf.readAll();
 		logs.append("\n===== " + f.fileName().toUtf8() + " =====\n");
-		logs.append(lf.readAll());
+		logs.append(part);
 	}
-	// 65: plain text "app.log" (POST /app/suporte), the last 1 MB of the logs
-	if (logs.size() > 1024 * 1024) logs = logs.right(1024 * 1024);
 	out["logName"] = "app.log";
 	out["log"] = QString::fromLatin1(logs.toBase64());
 	out["logBytes"] = qlonglong(logs.size());

@@ -20,6 +20,8 @@
 
 #include "CliModel.hpp"
 
+#include <algorithm>
+
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
@@ -429,13 +431,22 @@ void CliModel::executeCommand(QString command) { //, CommandFormat *format) {
 		lInfo() << log().arg("Abratel: activation link received (%1)").arg(host);
 		QHash<QString, QString> dummy;
 		mCommands["show"].execute(dummy, this);
-		if (url.scheme().toLower() != "https" || !(host == "abratel.com.br" || host.endsWith(".abratel.com.br"))) {
+		// (automated test only: with ABRATEL_CI_ATIVACAO=1 in the environment of the app, a link to this same computer,
+		// http://127.0.0.1:<port>/..., is followed too; it never leaves the machine)
+		const bool ciLocal = qgetenv("ABRATEL_CI_ATIVACAO") == "1" && url.scheme().toLower() == "http" &&
+		                     host == "127.0.0.1";
+		if (!ciLocal &&
+		    (url.scheme().toLower() != "https" || !(host == "abratel.com.br" || host.endsWith(".abratel.com.br")))) {
 			lWarning() << log().arg("Abratel: activation link refused (only https://*.abratel.com.br): %1").arg(link);
 			return;
 		}
 		QHash<QString, QString> arg;
 		arg["fetch-config"] = url.toString();
 		addProcess(ProcessCommand(mCommands["fetch-config"], arg, 5, this));
+		// Abratel 68: run it now. Up to 66 the link only stayed in the queue (this "return" skipped the runProcess()
+		// at the end of the function): nothing happened with the app already open, and each click left one more
+		// download waiting, which ran later, one per restart of the core, when a link was pasted in Contas.
+		runProcess();
 		return;
 	}
 	// Detect if command is a CLI by testing commands
@@ -672,16 +683,27 @@ void CliModel::executeCommand(QString command) { //, CommandFormat *format) {
 }
 
 void CliModel::addProcess(ProcessCommand process) {
+	// Abratel 68: the same download is never queued twice (one activation link = one download)
+	if (process.getFunctionName() == "fetch-config") {
+		const QString url = process.mArguments.value("fetch-config");
+		for (const auto &queued : mQueue) {
+			if (queued.getFunctionName() == "fetch-config" && queued.mArguments.value("fetch-config") == url) {
+				lInfo() << log().arg("Abratel: fetch-config already in the queue, not added again");
+				return;
+			}
+		}
+	}
 	mQueue << process;
-	std::sort(mQueue.begin(), mQueue.end(),
-	          [](ProcessCommand &a, ProcessCommand &b) { return a.mPriority >= b.mPriority; });
+	std::stable_sort(mQueue.begin(), mQueue.end(),
+	                 [](const ProcessCommand &a, const ProcessCommand &b) { return a.mPriority > b.mPriority; });
 }
 
 void CliModel::runProcess() {
 	if (mQueue.size() > 0) {
 		lInfo() << log().arg("Processing command from queue");
-		mQueue.first().run();
-		mQueue.pop_front();
+		// (taken out before it runs: a command may add to the queue or empty it)
+		ProcessCommand process = mQueue.takeFirst();
+		process.run();
 	} else lInfo() << log().arg("Queue is empty. Nothing to do.");
 }
 

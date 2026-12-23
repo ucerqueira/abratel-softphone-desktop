@@ -18,6 +18,7 @@
  * along with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include <QDateTime>
 #include "CoreModel.hpp"
 #include "config.h"
 
@@ -301,6 +302,13 @@ void CoreModel::useFetchConfig(QString filePath, bool askForConfirmation) {
 bool CoreModel::setFetchConfig(QString filePath) {
 	bool fetched = false;
 	qDebug() << "setFetchConfig with " << filePath;
+	// Abratel 68: one activation = one download. While a download asked less than a minute ago has not ended (the
+	// core restarts to make it), another request is dropped: the portal's link is only delivered a few times.
+	const qint64 now = QDateTime::currentMSecsSinceEpoch();
+	if (mAbratelFetchStartedAt > 0 && now - mAbratelFetchStartedAt < 60000) {
+		lInfo() << log().arg("Abratel: activation already in progress, new request ignored");
+		return false;
+	}
 	if (!filePath.isEmpty()) {
 		if (mCore) {
 			filePath.replace('\\', '/');
@@ -310,7 +318,11 @@ bool CoreModel::setFetchConfig(QString filePath) {
 	}
 	if (!fetched) {
 		qWarning() << "Remote provisionning cannot be retrieved. Command have been cleaned";
-	} else emit requestRestart();
+	} else {
+		mAbratelFetchStartedAt = now;
+		lInfo() << log().arg("Abratel: activation download requested (the core restarts and downloads it once)");
+		emit requestRestart();
+	}
 	return fetched;
 }
 
@@ -646,6 +658,22 @@ void CoreModel::onConfiguringStatus(const std::shared_ptr<linphone::Core> &core,
                                     const std::string &message) {
 	mConfigStatus = status;
 	mConfigMessage = Utils::coreStringToAppString(message);
+	// Abratel 68: the download of an activation ended (or there was none)
+	if (mAbratelFetchStartedAt > 0 && status != linphone::ConfiguringState::Skipped) {
+		lInfo() << log()
+		               .arg("Abratel: activation download ended: %1 (%2)")
+		               .arg(status == linphone::ConfiguringState::Successful ? "ok" : "failed")
+		               .arg(mConfigMessage);
+		mAbratelFetchStartedAt = 0;
+	}
+	// A link that failed (used, expired, no network) is forgotten: the SDK only forgets the ones that worked
+	// ([misc] transient_provisioning) and would ask the portal for the dead link again at every start.
+	if (status == linphone::ConfiguringState::Failed && core && core->getConfig() &&
+	    !core->getConfig()->getString("misc", "config-uri", "").empty()) {
+		core->getConfig()->cleanEntry("misc", "config-uri");
+		core->getConfig()->sync();
+		lInfo() << log().arg("Abratel: failed activation link forgotten");
+	}
 	emit configuringStatus(core, status, message);
 }
 void CoreModel::onDefaultAccountChanged(const std::shared_ptr<linphone::Core> &core,

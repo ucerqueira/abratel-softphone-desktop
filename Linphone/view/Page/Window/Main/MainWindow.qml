@@ -313,6 +313,9 @@ AbstractWindow {
 	}
 	Component {
 		id: ssoPage
+		// Abratel 68: the SDK is being configured. With an activation link being applied this is the waiting screen
+		// ("Ativando o ramal…", text wrapped to the window); otherwise only the logo, like the splash screen. The
+		// upstream "single sign on" title, timer and Cancel button are gone (there is no SSO here).
 		Rectangle {
 			color: DefaultStyle.grey_0
 			Image {
@@ -324,29 +327,23 @@ AbstractWindow {
                 width: Math.min(160, mainWindow.width * 0.6)
                 height: Math.min(160, mainWindow.width * 0.6)
 			}
-			ColumnLayout {
+			Text {
+				objectName: "activatingText"
+				visible: AppCpp.abratelActivating
 				anchors.top: logoImage.bottom
-				anchors.topMargin: Utils.getSizeWithScreenRatio(24)
-				anchors.horizontalCenter: parent.horizontalCenter
-				Text {
-					Layout.alignment: Qt.AlignHCenter
-					//: "Trying to connect to single sign on on web page ..."
-					text: qsTr("oidc_connection_waiting_message")
-					font: Typography.h2
-					horizontalAlignment: Text.AlignHCenter
-				}
-				Text {
-					Layout.alignment: Qt.AlignHCenter
-					text: UtilsCpp.formatDuration(AppCpp.remainingTimeBeforeOidcTimeout)
-					font: Typography.h3m
-					horizontalAlignment: Text.AlignHCenter
-				}
-				Button {
-					Layout.alignment: Qt.AlignHCenter
-					//: Cancel
-					text: qsTr("cancel")
-					onClicked: AppCpp.lForceOidcTimeout()
-				}
+				anchors.topMargin: 16
+				anchors.left: parent.left
+				anchors.right: parent.right
+				anchors.leftMargin: 12
+				anchors.rightMargin: 12
+				//: "Ativando o ramal…"
+				text: qsTr("abratel_activating")
+				Accessible.name: text
+				color: DefaultStyle.main2_700
+				font.pixelSize: 14
+				font.weight: 600
+				wrapMode: Text.WordWrap
+				horizontalAlignment: Text.AlignHCenter
 			}
 		}
 	}

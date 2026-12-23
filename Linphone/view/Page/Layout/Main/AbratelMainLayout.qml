@@ -307,6 +307,13 @@ Item {
 		property string supportName: ""      // 65: name / e-mail of the last support request (filled in again)
 		property string supportEmail: ""
 		property string supportPhone: ""
+		property bool pinHintSeen: false     // 68: the "pin to the taskbar" tip was shown (it shows once)
+	}
+	// 68: tip shown once, the first time the main screen opens: how to pin the app to the taskbar (Windows does not let
+	// an app pin itself). It stays until closed; it does not come back.
+	property bool pinHintVisible: false
+	function closePinHint() {
+		pinHintVisible = false
 	}
 	function parseList(text) {
 		try {
@@ -1069,6 +1076,19 @@ Item {
 		w.minimumHeight = wantedHeight
 	}
 	onWantedHeightChanged: applyHeight()
+	// 68: the window is never narrower than the four tab labels need (see tabs.neededWidth)
+	function applyMinWidth() {
+		var w = mainItem.Window.window
+		if (!w || !tabs || !(tabs.neededWidth > 0))
+			return
+		var wanted = Math.max(210, Math.min(360, tabs.neededWidth))
+		if (w.minimumWidth !== wanted) {
+			w.minimumWidth = wanted
+			console.info("[Abratel] janela: largura mínima " + wanted + " (as quatro abas cabem com fonte " + tabs.tabMinFont + ")")
+		}
+		if (w.width < wanted)
+			w.width = wanted
+	}
 	Component.onCompleted: {
 		// "Não perturbe" left the screen: never leave it stuck on from an older version
 		if (SettingsCpp.dnd)
@@ -1254,12 +1274,13 @@ Item {
 		property color baseColor: DefaultStyle.grey_100
 		property color labelColor: DefaultStyle.main2_700
 		property bool checked: false
+		property color checkedColor: DefaultStyle.main1_500_main
 		signal clicked
 		implicitHeight: 30
 		implicitWidth: Math.max(30, row.implicitWidth + 16)
 		radius: 6
 		opacity: enabled ? 1 : 0.4
-		color: btn.checked ? DefaultStyle.main1_500_main : btnArea.pressed ? Qt.darker(baseColor, 1.12) : btnArea.containsMouse ? Qt.darker(baseColor, 1.05) : baseColor
+		color: btn.checked ? btn.checkedColor : btnArea.pressed ? Qt.darker(baseColor, 1.12) : btnArea.containsMouse ? Qt.darker(baseColor, 1.05) : baseColor
 		border.width: activeFocus ? 2 : 0
 		border.color: DefaultStyle.main2_700
 		activeFocusOnTab: true
@@ -1838,6 +1859,40 @@ Item {
 			Layout.preferredHeight: 30
 			Layout.maximumHeight: 30
 			spacing: 0
+			// 68: the four tabs always have the SAME font size. Each tab is as wide as its own label needs (not a
+			// quarter of the row), and one size is worked out for the whole row from the room there is: when the
+			// window shrinks the four shrink together. The window cannot get narrower than what the labels need at
+			// the smallest size (tabMinFont), in their widest form ("Discar 00:00" during a call, missed calls).
+			readonly property int tabMaxFont: 13
+			readonly property int tabMinFont: 9
+			readonly property int tabPad: 8
+			FontMetrics {
+				id: tabMetrics
+				font.pixelSize: tabs.tabMaxFont
+				font.weight: 700
+			}
+			readonly property var tabNames: [qsTr("abratel_tab_dial"), qsTr("abratel_tab_contacts"), qsTr("abratel_tab_history"), qsTr("abratel_tab_recordings")]
+			readonly property int missedCalls: mainItem.account && mainItem.account.core ? (mainItem.account.core.unreadCallNotifications || 0) : 0
+			readonly property bool dialBusy: mainItem.inCall && mainItem.featTabTimer
+			// what each tab shows now (digits as "0": the widths do not dance while the time runs)
+			function tabText(i, forMinimum) {
+				var t = tabNames[i]
+				if (i === 0 && (forMinimum || dialBusy))
+					t += " " + (forMinimum || mainItem.callDuration > 0 ? (mainItem.callDuration >= 3600 ? "0:00:00" : "00:00") : "•")
+				if (i === 2 && (forMinimum || missedCalls > 0))
+					t += " (" + (forMinimum ? "00" : String(missedCalls).replace(/\d/g, "0")) + ")"
+				return t
+			}
+			readonly property var tabWidths: [0, 1, 2, 3].map(function (i) { return Math.ceil(tabMetrics.advanceWidth(tabs.tabText(i, false))) + 2 })
+			readonly property real tabWidthSum: tabWidths[0] + tabWidths[1] + tabWidths[2] + tabWidths[3]
+			readonly property real tabMinWidthSum: [0, 1, 2, 3].reduce(function (a, i) { return a + Math.ceil(tabMetrics.advanceWidth(tabs.tabText(i, true))) + 2 }, 0)
+			// the one font size of the four tabs
+			readonly property int tabFont: Math.max(tabMinFont - 1, Math.min(tabMaxFont, Math.floor(tabMaxFont * (width - 4 * tabPad) / Math.max(1, tabWidthSum))))
+			// width of the window below which the labels would not fit at tabMinFont
+			readonly property int neededWidth: Math.ceil(tabMinWidthSum * tabMinFont / tabMaxFont) + 4 * tabPad + 2 * mainItem.pad + 2
+			onTabFontChanged: console.info("[Abratel] abas: fonte " + tabFont + " px nas quatro, largura " + Math.round(width) + ", mínima da janela " + neededWidth)
+			onNeededWidthChanged: mainItem.applyMinWidth()
+			Component.onCompleted: mainItem.applyMinWidth()
 			Repeater {
 				model: [
 					//: "Discar"
@@ -1859,9 +1914,11 @@ Item {
 					property bool busy: index === 0 && mainItem.inCall && mainItem.featTabTimer
 					property int missed: index === 2 && mainItem.account && mainItem.account.core ? (mainItem.account.core.unreadCallNotifications || 0) : 0
 					objectName: "mainTab" + index
-					Layout.fillWidth: true
+					Layout.fillWidth: index === 3 // (the last one takes the pixels left by the rounding)
 					Layout.fillHeight: true
-					Layout.preferredWidth: 1
+					// its share of the row, in proportion to what its label needs
+					Layout.preferredWidth: Math.floor(tabs.width * tabs.tabWidths[index] / Math.max(1, tabs.tabWidthSum))
+					Layout.minimumWidth: 1
 					activeFocusOnTab: true
 					Accessible.role: Accessible.PageTab
 					Accessible.name: modelData
@@ -1888,10 +1945,8 @@ Item {
 						text: tab.busy ? tab.modelData + " " + (mainItem.callDuration > 0 ? UtilsCpp.formatElapsedTime(mainItem.callDuration) : "•")
 							  : tab.modelData + (tab.missed > 0 ? " (" + tab.missed + ")" : "")
 						color: tab.busy ? Qt.darker(mainItem.cGreen, 1.25) : tab.selected ? mainItem.cBrand : tab.missed > 0 ? mainItem.cRed : mainItem.cMuted
-						// four tabs in a narrow window: the text shrinks to fit (never cut)
-						fontSizeMode: Text.HorizontalFit
-						minimumPixelSize: 9
-						font.pixelSize: tab.busy ? 12 : 13
+						// one size for the four tabs (see tabs.tabFont)
+						font.pixelSize: tabs.tabFont
 						font.weight: tab.selected || tab.busy ? 700 : 500
 					}
 					Rectangle {
@@ -2146,12 +2201,22 @@ Item {
 								Layout.preferredWidth: 1
 								Layout.preferredHeight: 26
 								Layout.columnSpan: mainItem.activeShortcuts.length % 2 === 0 ? 2 : 1
+								objectName: "autoAnswerToggle"
+								// 68: when it is on it cannot be missed: green, with a tick and "ligado" (an accidental
+								// click is noticed). Nothing but this button and the Settings switch turns it on.
 								//: "Atender sozinho"
-								label: qsTr("abratel_toggle_auto_answer")
+								//: "✓ Atende sozinho: ligado"
+								label: checked ? qsTr("abratel_toggle_auto_answer_on") : qsTr("abratel_toggle_auto_answer")
+								labelSize: checked ? 11 : 12
+								checkedColor: mainItem.cGreen
 								checked: SettingsCpp.autoAnswerEnabled
 								onClicked: {
 									SettingsCpp.autoAnswerEnabled = !SettingsCpp.autoAnswerEnabled
 									SettingsCpp.save()
+									console.info("[Abratel] atender sozinho: " + (SettingsCpp.autoAnswerEnabled ? "LIGADO" : "desligado") + " pelo botão da tela Discar")
+									//: "Atender sozinho ligado: as chamadas serão atendidas automaticamente"
+									//: "Atender sozinho desligado"
+									mainItem.say(SettingsCpp.autoAnswerEnabled ? qsTr("abratel_auto_answer_now_on") : qsTr("abratel_auto_answer_now_off"), false)
 								}
 							}
 						}
@@ -3567,6 +3632,7 @@ Item {
 					result = ""
 					offerPortal = false
 					sending = false
+					supportLogTick.checked = false
 					visible = true
 					supportFocus.restart()
 				}
@@ -3609,8 +3675,18 @@ Item {
 					recentStore.supportPhone = supportPhone.text.trim()
 					sending = true
 					result = ""
-					// (the data are read here, on the click: the logs of right now)
-					var d = UtilsCpp.abratelSupportData(true)
+					// (a moment later, so that "Enviando..." is on the screen before the files are read)
+					sendLater.restart()
+				}
+				Timer {
+					id: sendLater
+					interval: 60
+					onTriggered: supportPanel.doSend()
+				}
+				function doSend() {
+					// (the data are read here, on the click: the logs of right now; 68: the log only if asked, see
+					// the tick "Enviar também o registro (log)", and then only its last ~300 KB)
+					var d = UtilsCpp.abratelSupportData(true, supportLogTick.checked)
 					if (!d.chave || String(d.chave).length === 0) {
 						//: "Esta ativação não tem a chave do suporte. Ative este aparelho novamente pelo portal e tente novamente."
 						finish(qsTr("abratel_support_no_key"), true, true)
@@ -3619,7 +3695,7 @@ Item {
 					var anexos = []
 					if (d.config && d.config.length > 0)
 						anexos.push({ nome: "linphonerc.txt", conteudo: d.config, tipo: "text/plain" })
-					if (d.log && d.log.length > 0)
+					if (supportLogTick.checked && d.log && d.log.length > 0)
 						anexos.push({ nome: "app.log", conteudo: d.log, tipo: "text/plain" })
 					var contas = UtilsCpp.abratelAccountsInfo().map(function (c) {
 						var label = ""
@@ -3652,6 +3728,7 @@ Item {
 					if (body.contato.telefone.length === 0)
 						delete body.contato.telefone
 					var url = d.url && String(d.url).length > 0 ? String(d.url) : "https://portal.abratel.com.br/app/suporte"
+					console.info("[Abratel] suporte: log " + (supportLogTick.checked ? "marcado" : "não marcado (não lido nem enviado)"))
 					console.info("[Abratel] suporte: enviando (" + anexos.length + " anexo(s): " + anexos.map(function (a) { return a.nome + " " + Math.round(a.conteudo.length * 3 / 4) + " bytes" }).join(", ")
 								 + "; " + body.info.discados.length + " número(s) discado(s), " + contas.length + " conta(s))")
 					var xhr = new XMLHttpRequest()
@@ -3729,7 +3806,10 @@ Item {
 							placeholderText: qsTr("abratel_support_message")
 							placeholderTextColor: DefaultStyle.main2_400
 							Accessible.name: placeholderText
-							KeyNavigation.tab: supportName
+							// 68: Tab goes to the next field and Shift+Tab to the previous one (a TextArea would
+							// write a tab character)
+							Keys.onTabPressed: supportName.forceActiveFocus(Qt.TabFocusReason)
+							Keys.onBacktabPressed: supportSubject.forceActiveFocus(Qt.BacktabFocusReason)
 							background: Rectangle {
 								radius: 5
 								color: DefaultStyle.grey_0
@@ -3764,9 +3844,37 @@ Item {
 							placeholderText: qsTr("abratel_support_phone")
 							Accessible.name: placeholderText
 						}
+						// 68: the log is the big attachment: it only goes when asked (off every time the form opens)
+						RowLayout {
+							Layout.fillWidth: true
+							spacing: 6
+							Tick {
+								id: supportLogTick
+								objectName: "supportLogTick"
+								Layout.alignment: Qt.AlignTop
+								activeFocusOnTab: true
+								//: "Enviar também o registro (log)"
+								name: qsTr("abratel_support_with_log")
+								onToggled: checked = !checked
+								Keys.onSpacePressed: checked = !checked
+								border.width: activeFocus ? 2 : 1
+							}
+							Text {
+								Layout.fillWidth: true
+								text: qsTr("abratel_support_with_log")
+								color: mainItem.cText
+								font.pixelSize: 11
+								wrapMode: Text.WordWrap
+								MouseArea {
+									anchors.fill: parent
+									cursorShape: Qt.PointingHandCursor
+									onClicked: supportLogTick.checked = !supportLogTick.checked
+								}
+							}
+						}
 						Text {
 							Layout.fillWidth: true
-							//: "* obrigatório. Enviaremos junto dados técnicos do aplicativo (configuração sem senhas e registros)."
+							//: "* obrigatório. Enviaremos junto dados técnicos do aplicativo (configuração sem senhas)."
 							text: qsTr("abratel_support_technical_note")
 							color: mainItem.cMuted
 							font.pixelSize: 10
@@ -4915,6 +5023,60 @@ Item {
 			id: helpComponent
 			HelpPage {
 				onGoBack: auxWindow.close()
+			}
+		}
+	}
+
+	// 68: "pin to the taskbar" tip (see pinHintVisible), over the bottom of the main screen, shown once
+	Timer {
+		interval: 1500
+		running: Qt.platform.os === "windows" && !recentStore.pinHintSeen
+		onTriggered: {
+			recentStore.pinHintSeen = true
+			mainItem.pinHintVisible = true
+			console.info("[Abratel] dica de fixar na barra de tarefas mostrada (só desta vez)")
+		}
+	}
+	Rectangle {
+		id: pinHint
+		objectName: "pinHint"
+		visible: mainItem.pinHintVisible && !mainItem.inCall
+		z: 50
+		anchors.left: parent.left
+		anchors.right: parent.right
+		anchors.bottom: parent.bottom
+		anchors.margins: 6
+		height: pinHintColumn.implicitHeight + 16
+		radius: 8
+		color: DefaultStyle.grey_0
+		border.width: 1
+		border.color: mainItem.cBrand
+		ColumnLayout {
+			id: pinHintColumn
+			anchors.left: parent.left
+			anchors.right: parent.right
+			anchors.top: parent.top
+			anchors.margins: 8
+			spacing: 6
+			Text {
+				Layout.fillWidth: true
+				//: "Para fixar na barra de tarefas, clique com o botão direito no ícone do Abratel Phone e escolha Fixar na barra de tarefas."
+				text: qsTr("abratel_pin_hint").arg(applicationName)
+				Accessible.name: text
+				color: mainItem.cText
+				font.pixelSize: 11
+				wrapMode: Text.WordWrap
+			}
+			FlatButton {
+				objectName: "pinHintClose"
+				Layout.alignment: Qt.AlignRight
+				Layout.preferredHeight: 24
+				Layout.preferredWidth: Math.max(64, implicitWidth)
+				baseColor: mainItem.cBrand
+				labelColor: DefaultStyle.grey_0
+				//: "Entendi"
+				label: qsTr("abratel_pin_hint_ok")
+				onClicked: mainItem.closePinHint()
 			}
 		}
 	}

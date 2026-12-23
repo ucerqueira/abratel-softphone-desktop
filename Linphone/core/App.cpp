@@ -388,6 +388,30 @@ App::App(int &argc, char *argv[])
 App::~App() {
 }
 
+// Abratel 68: what the user reads when the activation link could not be applied. The SDK only says "http error" for
+// any answer that is not 200 (the portal answers 410 for a link already used or expired, 404 for an unknown one).
+QString App::abratelActivationError(const QString &sdkMessage) {
+	const QString m = sdkMessage.trimmed().toLower();
+	QString text;
+	if (m == "http error" || m == "http auth requested")
+		//: "Este link já foi usado ou venceu. Peça outro no Portal do Cliente."
+		text = tr("abratel_activation_link_used");
+	else if (m == "http io error" || m == "http timeout")
+		//: "Não foi possível baixar a ativação. Verifique a internet e tente novamente."
+		text = tr("abratel_activation_no_network");
+	else
+		//: "Não foi possível ativar com este link (%1). Peça outro no Portal do Cliente."
+		text = tr("abratel_activation_failed").arg(m.isEmpty() ? QStringLiteral("?") : sdkMessage.trimmed());
+	lWarning() << QStringLiteral("Abratel: activation failed: %1 -> shown: %2").arg(sdkMessage, text);
+	return text;
+}
+
+void App::setAbratelActivating(bool activating) {
+	if (mAbratelActivating == activating) return;
+	mAbratelActivating = activating;
+	emit abratelActivatingChanged();
+}
+
 void App::connectCoreModel() {
 	Q_ASSERT(mCoreModelConnection);
 	mCoreModelConnection->makeConnectToModel(&CoreModel::requestRestart, [this]() {
@@ -400,7 +424,11 @@ void App::connectCoreModel() {
 	                                                                                bool askForConfirmation) {
 		mCoreModelConnection->invokeToCore([this, path, askForConfirmation]() {
 			auto apply = [this, path] {
-				mCoreModelConnection->invokeToModel([this, path]() { CoreModel::getInstance()->setFetchConfig(path); });
+				setAbratelActivating(true);
+				mCoreModelConnection->invokeToModel([this, path]() {
+					if (!CoreModel::getInstance()->setFetchConfig(path))
+						mCoreModelConnection->invokeToCore([this]() { setAbratelActivating(false); });
+				});
 			};
 			auto callback = [this, path, askForConfirmation]() {
 				//: Voulez-vous télécharger et appliquer la configuration depuis cette adresse ?
@@ -448,14 +476,14 @@ void App::connectCoreModel() {
 	    &CoreModel::configuringStatus, [this](const std::shared_ptr<linphone::Core> &core,
 	                                          linphone::ConfiguringState status, const std::string &message) {
 		    mustBeInLinphoneThread(log().arg(Q_FUNC_INFO));
+		    if (status != linphone::ConfiguringState::Skipped)
+			    mCoreModelConnection->invokeToCore([this]() { setAbratelActivating(false); });
 		    if (mIsRestarting && status == linphone::ConfiguringState::Failed) {
 			    mCoreModelConnection->invokeToCore([this, message]() {
 				    mustBeInMainThread(log().arg(Q_FUNC_INFO));
 				    //: Error
-				    Utils::showInformationPopup(
-				        tr("info_popup_error_title"),
-				        tr("info_popup_configuration_failed_message").arg(Utils::coreStringToAppString(message)),
-				        false);
+				    Utils::showInformationPopup(tr("info_popup_error_title"),
+				                                abratelActivationError(Utils::coreStringToAppString(message)), false);
 			    });
 		    }
 		    setIsRestarting(false);
@@ -946,10 +974,8 @@ void App::initCore() {
 										        lWarning()
 										            << log().arg("Configuration failed (reason: %1)").arg(message);
 										        //: Error
-										        Utils::showInformationPopup(
-										            tr("info_popup_error_title"),
-										            //: Remote provisioning failed : %1
-										            tr("info_popup_configuration_failed_message").arg(message), false);
+										        Utils::showInformationPopup(tr("info_popup_error_title"),
+										                                    abratelActivationError(message), false);
 									        });
 								        } else if (CoreModel::getInstance()->mConfigStatus ==
 								                   linphone::ConfiguringState::Successful) {

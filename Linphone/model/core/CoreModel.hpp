@@ -79,6 +79,7 @@ public:
 	bool mEnd = false;
 	linphone::ConfiguringState mConfigStatus;
 	QString mConfigMessage;
+	qint64 mAbratelFetchStartedAt = 0; // Abratel 68: when the download of an activation link was asked (0 = none)
 	// Used to get a chatroom created by user when trying to add
 	// one to the chat room list, so we can automatically select it
 	std::shared_ptr<linphone::ChatRoom> mChatRoomBeingCreated;

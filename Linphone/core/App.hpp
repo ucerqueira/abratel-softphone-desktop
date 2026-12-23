@@ -61,6 +61,8 @@ class App : public SingleApplication, public AbstractObject {
 	Q_PROPERTY(QString sdkVersion READ getSdkVersion CONSTANT)
 	Q_PROPERTY(ChatGui *currentChat READ getCurrentChat WRITE setCurrentChat NOTIFY currentChatChanged)
 	Q_PROPERTY(QString localeAsString READ getLocaleAsString CONSTANT)
+	// Abratel 68: true while an activation link is being downloaded and applied (the core restarts meanwhile)
+	Q_PROPERTY(bool abratelActivating MEMBER mAbratelActivating NOTIFY abratelActivatingChanged)
 	Q_PROPERTY(int remainingTimeBeforeOidcTimeout MEMBER mRemainingTimeBeforeOidcTimeout NOTIFY
 	               remainingTimeBeforeOidcTimeoutChanged)
 
@@ -140,6 +142,8 @@ public:
 	void initCppInterfaces();
 	void initFonts();
 	void restartCore();
+	static QString abratelActivationError(const QString &sdkMessage);
+	void setAbratelActivating(bool activating);
 	bool autoStartEnabled();
 	void setSysTrayIcon();
 	void updateSysTrayToolTip();
@@ -253,6 +257,7 @@ signals:
 	void remainingTimeBeforeOidcTimeoutChanged();
 	void currentAccountChanged();
 	void restartCoreRequested();
+	void abratelActivatingChanged();
 #ifdef Q_OS_WIN
 	void sessionLockedChanged();
 #endif
@@ -300,6 +305,7 @@ private:
 	bool mCoreStarted = false;
 	int mCoreGlobalState = 0;
 	bool mIsRestarting = false;
+	bool mAbratelActivating = false;
 	bool mPossiblyLookForAddedAccount = false;
 	QLocale mLocale = QLocale::system();
 	DefaultTranslatorCore *mTranslatorCore = nullptr;

@@ -731,6 +731,18 @@
 <context>
     <name>App</name>
     <message>
+        <source>abratel_activation_link_used</source>
+        <translation>This link has already been used or has expired. Request a new one in the Customer Portal.</translation>
+    </message>
+    <message>
+        <source>abratel_activation_no_network</source>
+        <translation>The activation could not be downloaded. Check your internet connection and try again.</translation>
+    </message>
+    <message>
+        <source>abratel_activation_failed</source>
+        <translation>This link could not be used to activate (%1). Request a new one in the Customer Portal.</translation>
+    </message>
+    <message>
         <location filename="../../core/App.cpp" line="384"/>
         <source>remote_provisioning_dialog</source>
         <extracomment>Voulez-vous télécharger et appliquer la configuration depuis cette adresse ?</extracomment>
@@ -5321,6 +5333,10 @@ Expiration : %1</translation>
 <context>
     <name>MainWindow</name>
     <message>
+        <source>abratel_activating</source>
+        <translation>Activating…</translation>
+    </message>
+    <message>
         <location filename="../../view/Page/Window/Main/MainWindow.qml" line="41"/>
         <source>information_popup_connexion_succeed_title</source>
         <extracomment>&quot;Connexion réussie&quot;</extracomment>
@@ -9301,6 +9317,30 @@ Error in the chat</extracomment>
 <context>
     <name>AbratelMainLayout</name>
     <message>
+        <source>abratel_support_with_log</source>
+        <translation>Also send the log</translation>
+    </message>
+    <message>
+        <source>abratel_toggle_auto_answer_on</source>
+        <translation>✓ Auto answer: on</translation>
+    </message>
+    <message>
+        <source>abratel_auto_answer_now_on</source>
+        <translation>Auto answer is on: calls will be answered automatically</translation>
+    </message>
+    <message>
+        <source>abratel_auto_answer_now_off</source>
+        <translation>Auto answer is off</translation>
+    </message>
+    <message>
+        <source>abratel_pin_hint</source>
+        <translation>To pin it to the taskbar, right-click the %1 icon and choose Pin to taskbar.</translation>
+    </message>
+    <message>
+        <source>abratel_pin_hint_ok</source>
+        <translation>Got it</translation>
+    </message>
+    <message>
         <source>abratel_resend_button</source>
         <translation>Get a new configuration by e-mail</translation>
     </message>
@@ -10050,7 +10090,7 @@ Round trip: %7 ms</translation>
     </message>
     <message>
         <source>abratel_support_technical_note</source>
-        <translation>* required. Technical data of the app (configuration without passwords and logs) is sent along.</translation>
+        <translation>* required. Technical data of the app (configuration without passwords) is sent along.</translation>
     </message>
     <message>
         <source>abratel_tab_recordings</source>
