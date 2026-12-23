@@ -25,8 +25,8 @@ env:
   # pedacos novos do 6.2.5.9 desligados no teste (separados por virgula): meters, quality, multicall, tabtimer, anim.
   # Vao para o linphonerc semeado como [abratel] feat_<nome>=0; as conferencias deles viram PULADO.
   ABRATEL_FEATS_OFF: ''
-  # 68, so nesta execucao: SEM o ajuste 2 do SDK (taxa de entrada na conferencia), para medir o "antes" no teste do tom
-  ABRATEL_SDK_PULAR: '2'
+  # '2' = compila SEM o ajuste 2 do SDK (taxa de entrada na conferencia): so para medir o "antes" no teste do tom
+  ABRATEL_SDK_PULAR: ''
 
 jobs:
   windows:
@@ -650,8 +650,8 @@ jobs:
                 CheckF 'multicall' ($conf -match 'created' -and [bool](UiaFind $p 'Desligar todas' 'Button')) "duas chamadas: Juntar faz a conferencia a tres ($conf)"
                 # 68: o TOM de 400 Hz que cada chamada manda tem de chegar a outra em 400 Hz (voz "de helio" = outra frequencia)
                 $tons = Tons
-                $hz = @($tons | ForEach-Object { $_.hz })
-                CheckF 'multicall' ($hz.Count -eq 2 -and @($hz | Where-Object { $_ -ge 380 -and $_ -le 420 }).Count -eq 2) "conferencia: audio G.711 das duas chamadas repassado no tom certo, 400 Hz ($(($tons | ForEach-Object { "$($_.destino)=$($_.hz) Hz" }) -join ', '))"
+                $hz = @($tons | ForEach-Object { $_.hzp })
+                CheckF 'multicall' ($hz.Count -eq 2 -and @($hz | Where-Object { $_ -ge 380 -and $_ -le 420 }).Count -eq 2) "conferencia: audio G.711 das duas chamadas repassado no tom certo, 400 Hz ($(($tons | ForEach-Object { "$($_.destino)=$($_.hzp) Hz" }) -join ', '))"
                 # 65: na conferencia continuam o teclado (tons para as duas), Mudo e Espera
                 $cMudo = [bool](UiaFind $p 'Mudo' 'Button'); $cEsp = [bool](UiaFind $p 'Espera' 'Button'); $cTec = [bool](UiaFind $p '9' 'Button')
                 CheckF 'multicall' ($cMudo -and $cEsp -and $cTec -and [bool](UiaHas $p 'Conferência*')) "conferencia: teclado, Mudo e Espera na tela da conferencia (mudo=$cMudo espera=$cEsp teclado=$cTec)"
@@ -684,8 +684,8 @@ jobs:
                 [System.Windows.Forms.SendKeys]::SendWait('4005{ENTER}'); Start-Sleep 9
                 Btn $p 'Juntar' 0 0 | Out-Null; Start-Sleep 12; Shot '16o6-conferencia-codec-assimetrico' $p
                 $tons = Tons
-                $t4005 = @($tons | Where-Object { $_.destino -eq '4005' } | ForEach-Object { $_.hz })
-                "conferencia assimetrica: $(($tons | ForEach-Object { "$($_.destino) [$($_.modo)] = $($_.hz) Hz ($($_.pcmu) pacotes PCMU)" }) -join '; ')"
+                $t4005 = @($tons | Where-Object { $_.destino -eq '4005' } | ForEach-Object { $_.hzp })
+                "conferencia assimetrica: $(($tons | ForEach-Object { "$($_.destino) [$($_.modo)] = $($_.hzp) Hz pelo periodo, $($_.hz) cruzamentos/s ($($_.pcmu) pacotes PCMU)" }) -join '; ')"
                 "SDK: $(LogDoApp 'Abratel: conference endpoint')"
                 "SDK: $(LogDoApp 'Abratel: decoder replaced')"
                 CheckF 'multicall' ($t4005.Count -eq 1 -and $t4005[0] -ge 380 -and $t4005[0] -le 420) "conferencia: chamada que recebe G.711 e transmite Opus (codec assimetrico) repassada no tom certo, 400 Hz (chegou a outra em $($t4005 -join ',') Hz)"
@@ -952,7 +952,7 @@ jobs:
               # 68: Tab / Shift+Tab no campo da mensagem mudam de campo (nao escrevem tabulacao): do nome volta para a
               # mensagem (Shift+Tab), escreve, e o Tab leva de novo ao nome
               [System.Windows.Forms.SendKeys]::SendWait('+{TAB}'); Start-Sleep 1
-              [System.Windows.Forms.SendKeys]::SendWait('{END} [volta]'); Start-Sleep 1
+              [System.Windows.Forms.SendKeys]::SendWait('{END} volta'); Start-Sleep 1
               [System.Windows.Forms.SendKeys]::SendWait('{TAB}'); Start-Sleep 1
               [System.Windows.Forms.SendKeys]::SendWait('{END} X'); Start-Sleep 1; Shot '31a1-suporte-tab' $p
               Btn $p 'Enviar' 0 0 | Out-Null; Start-Sleep 2
@@ -965,7 +965,7 @@ jobs:
               Btn $p 'Enviar' 0 0 | Out-Null; Start-Sleep 8; Shot '32-suporte-enviado' $p
               $sup = @(Select-String -Path shots\sip-fake.log -Pattern 'SUPORTE recebido' | ForEach-Object { $_.Line }) | Select-Object -Last 1
               Check ($sup -match "chave=sim" -and $sup -match "plataforma=windows" -and $sup -match 'linphonerc.txt' -and $sup -notmatch 'app\.log' -and $sup -match 'senha_no_config=nao' -and $sup -match 'Teste do formulario' -and $sup -match "email='ci@exemplo.com.br'" -and $sup -match 'versao=68' -and $sup -match 'discados=([1-9]\d*)' -and $sup -match 'contas=[1-9]') "suporte: chamado enviado com chave, e-mail, versao 68, contas, numeros discados e linphonerc sem senha; SEM o log (nao marcado) :: $sup"
-              Check ($sup -match "mensagem='Teste do formulario de suporte pelo CI \[volta\]'" -and $sup -match "nome='Teste CI X'" -and $sup -notmatch '\\t') "suporte: Tab e Shift+Tab mudam de campo na mensagem, sem escrever tabulacao :: $sup"
+              Check ($sup -match "mensagem='Teste do formulario de suporte pelo CI volta'" -and $sup -match "nome='Teste CI X'" -and $sup -notmatch '\\t') "suporte: Tab e Shift+Tab mudam de campo na mensagem, sem escrever tabulacao :: $sup"
               # 68: com "Enviar tambem o registro (log)" marcado vai o app.log, so o fim (ate ~300 KB por arquivo, 2 arquivos)
               $tick = UiaFind $p 'Enviar também o registro (log)' 'CheckBox'
               if ($tick) { ClickEl $tick } ; Start-Sleep 1

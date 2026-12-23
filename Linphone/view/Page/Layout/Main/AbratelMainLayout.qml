@@ -2214,7 +2214,7 @@ Item {
 									SettingsCpp.autoAnswerEnabled = !SettingsCpp.autoAnswerEnabled
 									SettingsCpp.save()
 									console.info("[Abratel] atender sozinho: " + (SettingsCpp.autoAnswerEnabled ? "LIGADO" : "desligado") + " pelo botão da tela Discar")
-									//: "Atender sozinho ligado: as chamadas serão atendidas automaticamente"
+									//: "Atender sozinho ligado"
 									//: "Atender sozinho desligado"
 									mainItem.say(SettingsCpp.autoAnswerEnabled ? qsTr("abratel_auto_answer_now_on") : qsTr("abratel_auto_answer_now_off"), false)
 								}

@@ -8332,7 +8332,7 @@ Failed to create 1-1 conversation with %1 !</extracomment>
     </message>
     <message>
         <source>abratel_auto_answer_now_on</source>
-        <translation>Atender sozinho ligado: as chamadas serão atendidas automaticamente</translation>
+        <translation>Atender sozinho ligado</translation>
     </message>
     <message>
         <source>abratel_auto_answer_now_off</source>

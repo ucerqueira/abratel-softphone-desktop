@@ -691,7 +691,10 @@ bool SettingsModel::getLogsEnabled() const {
 void SettingsModel::setLogsEnabled(bool status) {
 	mustBeInLinphoneThread(log().arg(Q_FUNC_INFO));
 	mConfig->setInt(UiSection, "logs_enabled", status);
-	CoreModel::getInstance()->getLogger()->enable(status);
+	// Abratel 68: the log file is always written (LoggerModel::applyConfig turns it on at start whatever the config
+	// says). Saving the settings (the "Atender sozinho" button, a change of microphone / speaker, the Settings window)
+	// came through here with the default "false" and the log file stopped until the app was opened again.
+	CoreModel::getInstance()->getLogger()->enable(true);
 	emit logsEnabledChanged(status);
 }
 

@@ -9326,7 +9326,7 @@ Error in the chat</extracomment>
     </message>
     <message>
         <source>abratel_auto_answer_now_on</source>
-        <translation>Auto answer is on: calls will be answered automatically</translation>
+        <translation>Auto answer is on</translation>
     </message>
     <message>
         <source>abratel_auto_answer_now_off</source>

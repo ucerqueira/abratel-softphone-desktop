@@ -161,7 +161,7 @@ class Contatos(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path.startswith("/audio"):
-            body = json.dumps({str(p): {"destino": st.get("destino"), "modo": st.get("modo"), "hz": tom_hz(st), "pcmu": st["audio"].get(0, 0)}
+            body = json.dumps({str(p): {"destino": st.get("destino"), "modo": st.get("modo"), "hz": tom_hz(st), "hzp": tom_hz_periodo(st), "pcmu": st["audio"].get(0, 0)}
                                for p, st in list(estado.items())}).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
@@ -266,8 +266,8 @@ def rtp_listener(port):
                 if len(am) > 8000:
                     del am[:len(am) - 8000]
                 if st["audio"][0] % 250 == 0:
-                    print(time.strftime("%H:%M:%S"), "TOM recebido do app [%s destino=%s porta %d]: ~%s Hz (PCMU, ultimo segundo)" % (
-                        st["modo"], st["destino"], port, tom_hz(st)), flush=True)
+                    print(time.strftime("%H:%M:%S"), "TOM recebido do app [%s destino=%s porta %d]: ~%s Hz pelo periodo, %s cruzamentos/s (PCMU, ultimo segundo)" % (
+                        st["modo"], st["destino"], port, tom_hz_periodo(st), tom_hz(st)), flush=True)
 
 
 def _ulaw_lin(u):
@@ -299,6 +299,31 @@ def tom_hz(st):
                 cruz += 1
             sinal = -1
     return int(round(cruz / 2.0 / (len(am) / 8000.0)))
+
+
+def tom_hz_periodo(st):
+    """Frequencia do tom pelo PERIODO (mediana do intervalo entre cruzamentos por zero) no ultimo segundo. Ao contrario
+    da contagem por segundo, nao se engana com audio acelerado em rajadas (tom 6x mais agudo durante 1/6 do tempo)."""
+    am = list(st.get("amostras") or [])
+    if len(am) < 4000:
+        return 0
+    pico = max(abs(x) for x in am)
+    if pico < 300:
+        return 0
+    lim = pico * 0.15
+    ints, sinal, ultimo = [], 0, None
+    for i, x in enumerate(am):
+        novo = 1 if x > lim else (-1 if x < -lim else 0)
+        if novo and novo != sinal:
+            if sinal and ultimo is not None:
+                ints.append(i - ultimo)
+            sinal, ultimo = novo, i
+    ints = [d for d in ints if d < 400]  # (pausas longas nao sao meio periodo)
+    if len(ints) < 20:
+        return 0
+    ints.sort()
+    med = ints[len(ints) // 2]
+    return int(round(8000.0 / (2 * med))) if med > 0 else 0
 
 
 for _modo, _porta in list(MODOS.values()) + [PADRAO]:
@@ -406,7 +431,7 @@ def resumo(call_id):
     if st is None or st["call_id"] != call_id:
         return
     audio = ", ".join("PT %d x %d" % (k, v) for k, v in sorted(st["audio"].items())) or "nenhum"
-    audio += " (tom PCMU ~%d Hz)" % tom_hz(st)
+    audio += " (tom PCMU ~%d Hz pelo periodo)" % tom_hz_periodo(st)
     print(time.strftime("%H:%M:%S"), "RESUMO [%s] destino=%s resposta=%s/%s; audio recebido: %s; teclas RFC2833=%s; duracao dos eventos (campo do pacote final)=%s" % (
         st["modo"], st["destino"], st["codec"], st["tev_nome"], audio, "".join(st["teclas"]) or "nenhuma",
         ",".join(str(d) for d in st["duracoes"][:8]) or "-"), flush=True)

@@ -323,8 +323,8 @@ try { Start-Process 'abratelphone-config:http://127.0.0.1:5067/app/sp/ci-aberto'
 Start-Sleep 2; FotoDoApp 'A6a-ativando'
 Start-Sleep 28
 FotoDoApp 'A6b-depois-do-link-com-o-app-aberto'
-$buscas = LogFake 'ATIVACAO GET /app/sp/ci-aberto '
-$reg = LogFake 'REGISTER de 931, expires=[1-9]'
+$buscas = @(LogFake 'ATIVACAO GET /app/sp/ci-aberto ')
+$reg = @(LogFake 'REGISTER de 931, expires=[1-9]')
 $depois = @(Get-Process abratel-softphone -ErrorAction SilentlyContinue).Count
 "ativacao (app aberto): $($buscas -join ' || ')"
 "log do app: $((LinhasDoLog 'Abratel: activation') | Select-Object -Last 6 | ForEach-Object { $_ -replace '^.*(MESSAGE|WARNING) ', '' }) "
@@ -333,7 +333,7 @@ Check ($buscas.Count -eq 1 -and $buscas[0] -match '-> 200' -and $reg.Count -ge 1
 try { Start-Process 'abratelphone-config:http://127.0.0.1:5067/app/sp/ci-usado' } catch { "abrir o link falhou: $_" }
 Start-Sleep 6; FotoDoApp 'A7-link-ja-usado'
 Start-Sleep 14
-$b410 = LogFake 'ATIVACAO GET /app/sp/ci-usado '
+$b410 = @(LogFake 'ATIVACAO GET /app/sp/ci-usado ')
 $msg = (LinhasDoLog 'Abratel: activation failed') | Select-Object -Last 1
 $guardado = Select-String -Path $rc -Pattern '^config-uri=' -ErrorAction SilentlyContinue
 Check ($b410.Count -eq 1 -and $b410[0] -match '-> 410' -and $msg -match 'http error' -and $msg -match '(foi usado ou venceu|already been used)' -and -not $guardado -and [bool](AppRodando)) "link de ativacao ja usado (410): buscado uma vez, o app mostra 'Este link ja foi usado ou venceu...' e esquece o link ($($msg -replace '^.*WARNING ', ''))"
@@ -343,13 +343,13 @@ Start-Sleep 4
 try { Start-Process 'abratelphone-config:http://127.0.0.1:5067/app/sp/ci-fechado' } catch { "abrir o link falhou: $_" }
 Start-Sleep 50
 FotoDoApp 'A8-depois-do-link-com-o-app-fechado'
-$buscasF = LogFake 'ATIVACAO GET /app/sp/ci-fechado '
-$regF = LogFake 'REGISTER de 932, expires=[1-9]'
+$buscasF = @(LogFake 'ATIVACAO GET /app/sp/ci-fechado ')
+$regF = @(LogFake 'REGISTER de 932, expires=[1-9]')
 "ativacao (app fechado): $($buscasF -join ' || ')"
 Check ($buscasF.Count -eq 1 -and $buscasF[0] -match '-> 200' -and $regF.Count -ge 1 -and @(Get-Process abratel-softphone -ErrorAction SilentlyContinue).Count -eq 1) "link de ativacao com o app fechado: abre o app, baixado UMA vez ($($buscasF.Count) busca(s)) e a conta nova registra (REGISTER do 932: $($regF.Count)); contas: $(Conta $rc)"
 $aa = Select-String -Path $rc -Pattern '^auto_answer=1' -ErrorAction SilentlyContinue
 Check (-not $aa) "atender sozinho continua desligado depois de instalar, atualizar e ativar duas contas (auto_answer=1 no linphonerc: $([bool]$aa))"
-$total = LogFake 'ATIVACAO GET '
+$total = @(LogFake 'ATIVACAO GET ')
 "todas as buscas de ativacao no servidor: $($total.Count)"
 $total | ForEach-Object { "   $_" }
 
