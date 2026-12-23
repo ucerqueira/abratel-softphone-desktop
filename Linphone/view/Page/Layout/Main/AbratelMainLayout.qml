@@ -189,7 +189,9 @@ Item {
 		var user = core ? String(UtilsCpp.getUsername(core.identityAddress) || "").toLowerCase() : ""
 		var code = core && core.abratelRegCode ? core.abratelRegCode : 0
 		var reachable = !core || core.abratelNetworkReachable !== false
-		var refused = refusedUsers.indexOf(user) >= 0
+		var trying = st === LinphoneEnums.RegistrationState.Progress || st === LinphoneEnums.RegistrationState.Refreshing
+		// (the refusal remembered from the password request counts until a new attempt starts)
+		var refused = !trying && refusedUsers.indexOf(user) >= 0
 		if (st === LinphoneEnums.RegistrationState.Failed && !reachable || (!reachable && st !== LinphoneEnums.RegistrationState.Progress && st !== LinphoneEnums.RegistrationState.Refreshing))
 			//: "Sem internet" / "Sem internet: confira o cabo ou o Wi-Fi deste computador."
 			return { level: "off", brief: qsTr("abratel_status_no_internet"), reason: qsTr("abratel_status_reason_no_internet") }
@@ -230,6 +232,10 @@ Item {
 			return
 		reconnecting = true
 		reconnectAccount = acc
+		// a new attempt: what the server said before does not count any more
+		var again = String(UtilsCpp.getUsername(acc.core.identityAddress) || "").toLowerCase()
+		if (refusedUsers.indexOf(again) >= 0)
+			refusedUsers = refusedUsers.filter(function (u) { return u !== again })
 		console.info("[Abratel] reconectar: cancela o registro e registra de novo")
 		acc.core.lSetRegisterEnabled(false)
 		reconnectStep.restart()
@@ -549,7 +555,7 @@ Item {
 		confFirst = card
 		confSecond = null
 		console.info("[Abratel] conferência: a chamada em curso fica em espera e o app liga para o segundo participante")
-		if (!card.call.core.paused)
+		if (card.callState === LinphoneEnums.CallState.StreamsRunning)
 			card.call.core.lSetPaused(true)
 		rememberNumber(number)
 		browsing = false
@@ -565,9 +571,7 @@ Item {
 		console.info("[Abratel] conferência: " + why + ": volta para a primeira chamada")
 		//: "Sem resposta: chamada retomada"
 		say(qsTr("abratel_conference_not_answered"), true)
-		confBack.card = first
-		confBack.tries = 0
-		confBack.restart()
+		resumeWhenHeld(first)
 	}
 	// called by the cards: a new card, a change of state, the end of a call
 	function conferenceCheck(card) {
@@ -607,7 +611,7 @@ Item {
 		onTriggered: {
 			// (the first call has to be really on hold before the two are joined)
 			var settled = !first || first.ended || first.callState === LinphoneEnums.CallState.Paused
-			if (!settled && ++tries < 10)
+			if (!settled && ++tries < 30)
 				return
 			stop()
 			if (first && first.ended) {
@@ -621,25 +625,41 @@ Item {
 			first = null
 		}
 	}
-	// the first call comes back: only when it is really on hold (the hold may still be on its way when the second
-	// party answers "busy" at once), and it is asked again until the call is back
+	// A call on hold is only asked to come back when it is REALLY on hold (state Paused). Asked while the hold is still
+	// on its way (Pausing - the second party answered "busy" at once, or the PBX is slow), the SDK keeps the request
+	// and replays it at every later hold of that call: the calls then leave the hold by themselves.
+	function resumeWhenHeld(card) {
+		if (!card || card.ended)
+			return
+		if (confBack.running && confBack.card === card)
+			return
+		confBack.card = card
+		confBack.tries = 0
+		confBack.askedAt = -100
+		confBack.restart()
+	}
 	Timer {
 		id: confBack
 		property var card: null
 		property int tries: 0
-		interval: 500
+		property int askedAt: -100
+		interval: 300
 		repeat: true
 		onTriggered: {
-			if (!card || card.ended || !card.call || !card.call.core || ++tries > 40) {
+			if (!card || card.ended || !card.call || !card.call.core || ++tries > 80) {
 				stop()
 				card = null
 				return
 			}
 			var st = card.callState
 			if (st === LinphoneEnums.CallState.Paused) {
-				card.call.core.lSetPaused(false)
+				// (asked once; again only if nothing happened for 3 seconds)
+				if (tries - askedAt >= 10) {
+					askedAt = tries
+					card.call.core.lSetPaused(false)
+				}
 			} else if (st === LinphoneEnums.CallState.StreamsRunning || st === LinphoneEnums.CallState.Resuming) {
-				console.info("[Abratel] conferência: a primeira chamada voltou")
+				console.info("[Abratel] chamadas: a chamada que estava em espera voltou")
 				stop()
 				card = null
 			}
@@ -724,8 +744,9 @@ Item {
 			if (!busy || ++mainItem.pendingTries > 16) {
 				stop()
 				mainItem.pendingResume = null
-				if (card.call && card.call.core && card.call.core.paused)
-					card.call.core.lSetPaused(false)
+				// (only when it is really on hold: see resumeWhenHeld)
+				if (card.call && card.call.core && (card.held || card.call.core.paused))
+					mainItem.resumeWhenHeld(card)
 			}
 		}
 	}
@@ -737,7 +758,7 @@ Item {
 			var alive = mainItem.callCards.filter(function (c) { return !c.ended })
 			if (alive.length === 1 && alive[0].held && alive[0].call && alive[0].call.core) {
 				console.info("[Abratel] chamadas: a outra terminou, a que estava em espera volta")
-				alive[0].call.core.lSetPaused(false)
+				mainItem.resumeWhenHeld(alive[0])
 			}
 		}
 	}
@@ -5052,7 +5073,8 @@ Item {
 									visible: mainItem.featMulticall
 									Layout.fillWidth: true
 									Layout.preferredWidth: 1
-									enabled: card.running && !card.transferSent
+									// (the call in conversation, not one already on hold or on its way to / from the hold)
+									enabled: card.callState === LinphoneEnums.CallState.StreamsRunning && !card.transferSent
 									shrinkToFit: true
 									//: "Conferência"
 									label: qsTr("abratel_call_conference")
