@@ -214,7 +214,7 @@ jobs:
       - name: Teste de fumaca (telas)
         if: success()
         continue-on-error: true
-        timeout-minutes: 42
+        timeout-minutes: 80
         run: |
           $ErrorActionPreference = 'Continue'
           $stage = Get-ChildItem "$env:BUILD_DIR\_CPack_Packages\win64\NSIS" -Directory | Select-Object -First 1
@@ -234,6 +234,7 @@ jobs:
             [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
             [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
             [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr h, int x, int y, int w, int hgt, bool repaint);
+            [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessageTimeout(IntPtr h, uint msg, UIntPtr w, string l, uint flags, uint timeout, out UIntPtr result);
           }
           "@
           function Shot($name, $p) {
@@ -415,6 +416,88 @@ jobs:
               return @($j.PSObject.Properties | ForEach-Object { $_.Value })
             } catch { Write-Host "tons: $_"; return @() }
           }
+          # (69) quantas linhas do log do app casam com o padrao
+          function LogConta($padrao) {
+            return @(Get-ChildItem "$env:LOCALAPPDATA\abratel-softphone" -Recurse -Filter *.log -ErrorAction SilentlyContinue |
+                     ForEach-Object { Select-String -Path $_.FullName -Pattern $padrao -ErrorAction SilentlyContinue }).Count
+          }
+          # (69) como o servidor de mentira responde aos REGISTER: aceitar | recusar (403) | senha (401 sempre) | mudo
+          function Registro($modo) { try { Invoke-WebRequest -UseBasicParsing "http://127.0.0.1:5067/registro?modo=$modo" -TimeoutSec 5 | Out-Null } catch { "registro: $_" } }
+          # (69) tema do WINDOWS para os aplicativos, trocado com o app aberto: o registro + o aviso que o Windows manda a todas
+          # as janelas (WM_SETTINGCHANGE "ImmersiveColorSet"), como em Configuracoes > Personalizacao > Cores
+          function TemaWindows($escuro) {
+            Set-ItemProperty -Path $tema -Name AppsUseLightTheme -Value $(if ($escuro) { 0 } else { 1 }) -Type DWord
+            $res = [UIntPtr]::Zero
+            [W]::SendMessageTimeout([IntPtr]0xffff, 0x1A, [UIntPtr]::Zero, 'ImmersiveColorSet', 2, 3000, [ref]$res) | Out-Null
+          }
+          # (69) tema do APP guardado nas configuracoes locais (QSettings no registro): le / grava "themeMode" (0 Windows, 1 claro, 2 escuro)
+          function TemaChave {
+            $k = Get-ChildItem 'HKCU:\Software\abratel-softphone' -Recurse -ErrorAction SilentlyContinue | Where-Object { $_.GetValueNames() -contains 'themeMode' } | Select-Object -First 1
+            if ($k) { return $k.PSPath }
+            return 'HKCU:\Software\abratel-softphone\abratel-softphone\abratel'
+          }
+          function TemaGuardado { try { return "$((Get-ItemProperty -Path (TemaChave) -Name themeMode -ErrorAction Stop).themeMode)" } catch { return '(sem valor)' } }
+          function TemaGravar($modo) { $k = TemaChave; if (-not (Test-Path $k)) { New-Item -Path $k -Force | Out-Null }; Set-ItemProperty -Path $k -Name themeMode -Value $modo -Type DWord; "tema guardado em $k = $modo" }
+          function Roda($x, $y, $vezes) { [W]::SetCursorPos($x, $y) | Out-Null; Start-Sleep -Milliseconds 400; foreach ($i in 1..$vezes) { [W]::mouse_event(0x0800, 0, 0, [uint32]4294966936, [UIntPtr]::Zero); Start-Sleep -Milliseconds 300 } }
+          # (69) PASSEIO pelas telas principais, uma foto de cada, para conferir o tema (claro / escuro): "$pre-NN-nome.png"
+          function Passeio($p, $pre) {
+            $h = $p.MainWindowHandle
+            function Frente { [W]::SetForegroundWindow($h) | Out-Null; Start-Sleep 1 }
+            function Aba($nome) { Btn $p $nome 0 0 'TabItem' | Out-Null; Start-Sleep 3 }
+            function Engrenagem($item) { Frente; $q = Rect $p; Click ($q.R - 29) ($q.T + 31 + 26); Start-Sleep 3; if ($item) { Btn $p $item 0 0 'MenuItem' | Out-Null; Start-Sleep 3 } }
+            function Esc { [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1 }
+            Frente; Aba 'Discar'; Shot "$pre-01-discar" $p
+            $r = Rect $p; $w = $r.R - $r.L
+            Click ($r.R - 59) ($r.T + 31 + 26); Start-Sleep 2
+            [W]::SetCursorPos($r.L + [int]($w * 0.4), $r.T + 31 + 59) | Out-Null; Start-Sleep 2; Shot "$pre-02-numeros-recentes" $p; Esc
+            Click ($r.L + [int]($w * 0.27)) ($r.B - 53); Start-Sleep 3; Shot "$pre-03-microfone-lista" $p; Esc
+            Frente; [System.Windows.Forms.SendKeys]::SendWait('bru'); Start-Sleep 2; Shot "$pre-04-busca-por-nome" $p
+            [System.Windows.Forms.SendKeys]::SendWait('{BACKSPACE 6}'); Start-Sleep 1
+            Aba 'Contatos'; Shot "$pre-05-contatos" $p
+            Click ($r.R - 28) ($r.T + 31 + 60 + 30 + 19); Start-Sleep 2; Shot "$pre-06-contato-menu" $p; Esc
+            Btn $p 'Novo contato' 0 0 | Out-Null; Start-Sleep 2; Shot "$pre-07-contato-novo" $p; Btn $p 'Cancelar' 0 0 | Out-Null; Start-Sleep 1
+            Aba 'Histórico'; Shot "$pre-08-historico" $p
+            Aba 'Gravações'; Shot "$pre-09-gravacoes" $p
+            Aba 'Discar'
+            Engrenagem $null; Shot "$pre-10-menu" $p; Esc
+            Engrenagem 'Atalhos'; Shot "$pre-11-atalhos" $p; Aba 'Discar'
+            Engrenagem 'Contas'; Shot "$pre-12-contas" $p
+            Btn $p 'Adicionar conta' 0 0 | Out-Null; Start-Sleep 2; Shot "$pre-13-contas-link-de-ativacao" $p; Btn $p 'Cancelar' 0 0 | Out-Null; Start-Sleep 1; Aba 'Discar'
+            Engrenagem 'Suporte'; Shot "$pre-14-suporte" $p; Aba 'Discar'
+            Engrenagem 'Sobre'; Shot "$pre-15-sobre" $p; Aba 'Discar'
+            $st = @(UiaAll $p 'Estado do ramal*' 'Button') | Select-Object -First 1
+            if ($st) { ClickEl $st; Start-Sleep 2; Shot "$pre-16-estado-da-conta" $p; Esc }
+            # chamada, campo da conferencia, transferencia, qualidade, duas chamadas, conferencia a tres
+            Frente; [System.Windows.Forms.SendKeys]::SendWait('4004{ENTER}'); Start-Sleep 9; Shot "$pre-17-em-chamada" $p
+            Btn $p 'Conferência' 0 0 | Out-Null; Start-Sleep 2; [System.Windows.Forms.SendKeys]::SendWait('bru'); Start-Sleep 2; Shot "$pre-18-conferencia-campo" $p
+            Btn $p 'Conferência' 0 0 | Out-Null; Start-Sleep 1
+            Btn $p 'Transferir' 0 0 | Out-Null; Start-Sleep 2; Shot "$pre-19-transferir-campo" $p; Btn $p 'Transferir' 0 0 | Out-Null; Start-Sleep 1
+            Btn $p 'Qualidade da chamada' 0 0 | Out-Null; Start-Sleep 2; Shot "$pre-20-qualidade" $p; Esc
+            Btn $p 'Mudo' 0 0 | Out-Null; Start-Sleep 1; Btn $p 'Gravar' 0 0 | Out-Null; Start-Sleep 2; Shot "$pre-21-mudo-e-gravando" $p
+            Btn $p 'Parar gravação' 0 0 | Out-Null; Start-Sleep 2; Btn $p 'Mudo' 0 0 | Out-Null; Start-Sleep 1
+            Btn $p 'Nova chamada' 0 0 | Out-Null; Start-Sleep 2; [System.Windows.Forms.SendKeys]::SendWait('4005{ENTER}'); Start-Sleep 9; Shot "$pre-22-duas-chamadas" $p
+            Btn $p 'Juntar' 0 0 | Out-Null; Start-Sleep 9; Shot "$pre-23-conferencia-a-tres" $p
+            Btn $p 'Desligar todas' 0 0 | Out-Null; Start-Sleep 7
+            if (UiaFind $p 'Desligar' 'Button') { Btn $p 'Desligar' 0 0 | Out-Null; Start-Sleep 5 }
+            # chamada chegando (Atender / Recusar)
+            try { Invoke-WebRequest -UseBasicParsing 'http://127.0.0.1:5067/ligar?de=5552' -TimeoutSec 5 | Out-Null } catch { "ligar: $_" }
+            Start-Sleep 4; Shot "$pre-24-chamada-chegando" $p
+            Btn $p 'Recusar' 0 0 | Out-Null; Start-Sleep 4
+            # Configuracoes (janela propria): o comeco e, rolando, o resto (dispositivos, DTMF)
+            Engrenagem 'Configurações'; Start-Sleep 5; Shot "$pre-25-configuracoes" $null
+            Roda 640 420 1; Start-Sleep 2; Shot "$pre-26-configuracoes-rolada-1" $null
+            Roda 640 420 1; Start-Sleep 2; Shot "$pre-27-configuracoes-rolada-2" $null
+            $dt = UiaFind $p 'Envio de tons (DTMF)' 'ComboBox'
+            if ($dt) { ClickEl $dt; Start-Sleep 2; Shot "$pre-28-configuracoes-lista-dtmf" $null; Esc }
+            Roda 640 420 2; Start-Sleep 2; Shot "$pre-29-configuracoes-rolada-3" $null
+            foreach ($i in 1..2) { if (UiaHas $p 'Manter a janela sempre por cima*') { Esc; Start-Sleep 2 } }
+            # Contatos com a janela na largura minima
+            Frente; Aba 'Contatos'
+            $r = Rect $p
+            [W]::MoveWindow($h, $r.L, $r.T, 120, ($r.B - $r.T), $true) | Out-Null; Start-Sleep 4; Shot "$pre-30-contatos-largura-minima" $p
+            Aba 'Discar'; Shot "$pre-31-discar-largura-minima" $p
+            [W]::MoveWindow($h, $r.L, $r.T, ($r.R - $r.L), ($r.B - $r.T), $true) | Out-Null; Start-Sleep 3
+          }
           function LogDoApp($padrao) {
             $l = Get-ChildItem "$env:LOCALAPPDATA\abratel-softphone" -Recurse -Filter *.log -ErrorAction SilentlyContinue | Sort-Object LastWriteTime |
                  ForEach-Object { Select-String -Path $_.FullName -Pattern $padrao -ErrorAction SilentlyContinue } | Select-Object -Last 1
@@ -477,6 +560,9 @@ jobs:
             $p = Run 'run3' 40
             Vigia $p
             Shot '3-discar' $p
+            # 69: indicador de estado na linha de baixo (cor + simbolo + ramal por extenso): registrado = "Conectado"
+            $ind0 = @(UiaAll $p 'Estado do ramal 928:*' 'Button') | Select-Object -First 1
+            Check ($ind0 -and $ind0.Current.Name -eq 'Estado do ramal 928: Conectado') "estado da conta: indicador na tela principal com o ramal por extenso e 'Conectado' ($(if ($ind0) { $ind0.Current.Name }))"
             $r = Rect $p
             if ($r) {
               "janela: $($r.L),$($r.T) - $($r.R),$($r.B)  ($($r.R - $r.L) x $($r.B - $r.T))"
@@ -529,15 +615,15 @@ jobs:
               Click $xGear $yGear; Start-Sleep 3; Shot '6-menu' $p
               Check (-not (UiaHas $p 'Ajuda') -and (UiaHas $p 'Suporte') -and [bool](UiaFind $p 'Sobre' 'MenuItem') -and -not (UiaFind $p 'Gravações' 'MenuItem')) "menu: sem Ajuda e sem Gravacoes (virou aba), com Suporte e Sobre"
               Check ([bool](UiaFind $p 'Gravações' 'TabItem')) "abas: Gravacoes ao lado do Historico"
-              # SOBRE (66, numero 68): so a parte da Abratel: versao, data / commit do build (sem base Linphone, licenca e codigo-fonte)
+              # SOBRE (66, numero 69): so a parte da Abratel: versao, data / commit do build (sem base Linphone, licenca e codigo-fonte)
               Btn $p 'Sobre' 0 0 'MenuItem' | Out-Null; Start-Sleep 3; Shot '6a-sobre' $p
-              $sobreV = UiaHas $p 'Abratel Phone 68'
+              $sobreV = UiaHas $p 'Abratel Phone 69'
               $sobreB = UiaHas $p 'Baseado no Linphone*'
-              Check ([bool]$sobreV -and -not [bool]$sobreB -and [bool](UiaHas $p 'Compilado em *') -and -not [bool](UiaFind $p 'Código-fonte' 'Button')) "sobre: versao 68 e data do build, sem base Linphone e sem codigo-fonte ($sobreV | $sobreB)"
+              Check ([bool]$sobreV -and -not [bool]$sobreB -and [bool](UiaHas $p 'Compilado em *') -and -not [bool](UiaFind $p 'Código-fonte' 'Button')) "sobre: versao 69 e data do build, sem base Linphone e sem codigo-fonte ($sobreV | $sobreB)"
               Btn $p 'Fechar' 0 0 | Out-Null; Start-Sleep 2
               [W]::SetForegroundWindow($h) | Out-Null; Start-Sleep 1
-              if (UiaHas $p 'Abratel Phone 68') { [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1 }
-              Check (-not (UiaHas $p 'Abratel Phone 68')) "sobre: Fechar volta para a tela Discar"
+              if (UiaHas $p 'Abratel Phone 69') { [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1 }
+              Check (-not (UiaHas $p 'Abratel Phone 69')) "sobre: Fechar volta para a tela Discar"
               # LETRAS no campo de discar: procura os contatos pelo nome
               # (a Ana foi ocultada no passo 4e e contatos ocultos ficam fora da busca: procura-se o Bruno, 929)
               [System.Windows.Forms.SendKeys]::SendWait('bru'); Start-Sleep 2; Shot '6b-busca-por-nome-bru' $p
@@ -697,6 +783,64 @@ jobs:
                 [System.Windows.Forms.SendKeys]::SendWait('4006{ENTER}'); Start-Sleep 6; Shot '16p-segunda-chamada' $p
                 Btn $p 'Desligar' 0 0 | Out-Null; Start-Sleep 7; Shot '16q-desligou-a-segunda-volta-a-primeira' $p
                 CheckF 'multicall' (-not (UiaFind $p 'Retomar' 'Button') -and [bool](UiaFind $p 'Mudo' 'Button')) "duas chamadas: desligar a segunda volta para a primeira, fora da espera"
+                # 69: botao CONFERENCIA na chamada (a 4004 esta em curso). O numero vai num campo proprio; a chamada fica em
+                # espera enquanto o app liga para o segundo; se o segundo NAO atende, o app volta sozinho para a primeira.
+                function VoltouParaAPrimeira { return (-not (UiaFind $p 'Retomar' 'Button') -and [bool](UiaFind $p 'Mudo' 'Button') -and -not (UiaFind $p 'Desligar todas' 'Button') -and @(UiaAll $p 'Encerrar esta chamada' 'Button').Count -eq 0) }
+                $temBotao = [bool](UiaFind $p 'Conferência' 'Button') -and [bool](UiaFind $p 'Transferir' 'Button') -and [bool](UiaFind $p 'Nova chamada' 'Button')
+                # a) OCUPADO (4486 responde 486)
+                $n0 = LogConta 'conferência: o segundo participante não atendeu'
+                Btn $p 'Conferência' 0 0 | Out-Null; Start-Sleep 2; Shot '16s-conferencia-campo' $p
+                $campo = [bool](UiaHas $p 'Número ou nome') -and [bool](UiaHas $p 'Digite o número ou o nome*')
+                $esp0 = @(Select-String -Path shots\sip-fake.log -Pattern 'SDP direcao: a=sendonly' -ErrorAction SilentlyContinue).Count
+                [System.Windows.Forms.SendKeys]::SendWait('4486{ENTER}'); Start-Sleep 9; Shot '16s2-conferencia-ocupado-volta-a-primeira' $p
+                $n1 = LogConta 'conferência: o segundo participante não atendeu'
+                $espera = @(Select-String -Path shots\sip-fake.log -Pattern 'SDP direcao: a=sendonly' -ErrorAction SilentlyContinue).Count - $esp0
+                $volta1 = VoltouParaAPrimeira
+                CheckF 'multicall' ($temBotao -and $campo -and $n1 -eq ($n0 + 1) -and $volta1 -and $espera -ge 1) "conferencia (botao): segundo OCUPADO (486) -> volta sozinho para a primeira chamada, fora da espera (botao=$temBotao campo=$campo voltou=$($n1 - $n0) tela=$volta1 espera pedida ao servidor=$espera)"
+                # b) NAO ATENDE (4480 toca 6 s e responde 480)
+                [W]::SetForegroundWindow($h) | Out-Null; Start-Sleep 1
+                Btn $p 'Conferência' 0 0 | Out-Null; Start-Sleep 2
+                [System.Windows.Forms.SendKeys]::SendWait('4480{ENTER}'); Start-Sleep 3; Shot '16s3-conferencia-tocando' $p
+                $aviso = UiaHas $p 'Ao atender, entra na conferência'
+                Start-Sleep 12; Shot '16s4-conferencia-nao-atendeu-volta-a-primeira' $p
+                $n2 = LogConta 'conferência: o segundo participante não atendeu'
+                $volta2 = VoltouParaAPrimeira
+                CheckF 'multicall' ([bool]$aviso -and $n2 -eq ($n1 + 1) -and $volta2) "conferencia (botao): segundo NAO ATENDE (480) -> volta sozinho para a primeira chamada (enquanto tocava: '$aviso'; voltou=$($n2 - $n1) tela=$volta2)"
+                # c) o usuario DESISTE (4999 toca para sempre; Desligar na chamada que toca)
+                [W]::SetForegroundWindow($h) | Out-Null; Start-Sleep 1
+                Btn $p 'Conferência' 0 0 | Out-Null; Start-Sleep 2
+                [System.Windows.Forms.SendKeys]::SendWait('4999{ENTER}'); Start-Sleep 5
+                Btn $p 'Desligar' 0 0 | Out-Null; Start-Sleep 9; Shot '16s5-conferencia-desistiu-volta-a-primeira' $p
+                $n3 = LogConta 'conferência: o segundo participante não atendeu'
+                $volta3 = VoltouParaAPrimeira
+                CheckF 'multicall' ($n3 -eq ($n2 + 1) -and $volta3) "conferencia (botao): o usuario desiste da segunda chamada -> volta sozinho para a primeira (voltou=$($n3 - $n2))"
+                # d) o segundo ATENDE (4005): as duas chamadas se juntam SOZINHAS (ninguem clica em Juntar)
+                [W]::SetForegroundWindow($h) | Out-Null; Start-Sleep 1
+                $c0 = LogConta 'Abratel: local audio conference'; $j0 = LogConta 'chamadas: juntar '; $a0 = LogConta 'conferência: juntar '
+                Btn $p 'Conferência' 0 0 | Out-Null; Start-Sleep 2
+                [System.Windows.Forms.SendKeys]::SendWait('4005{ENTER}'); Start-Sleep 14; Shot '16s6-conferencia-juntou-sozinho' $p
+                $c1 = LogConta 'Abratel: local audio conference'; $j1 = LogConta 'chamadas: juntar '; $a1 = LogConta 'conferência: juntar '
+                $tons = Tons
+                $hz = @($tons | ForEach-Object { $_.hzp })
+                $naConf = [bool](UiaFind $p 'Desligar todas' 'Button') -and [bool](UiaHas $p 'Conferência ·*') -and @(UiaAll $p 'Encerrar esta chamada' 'Button').Count -eq 2
+                CheckF 'multicall' ($naConf -and $a1 -eq ($a0 + 1) -and $j1 -eq $j0 -and $c1 -gt $c0 -and $hz.Count -eq 2 -and @($hz | Where-Object { $_ -ge 380 -and $_ -le 420 }).Count -eq 2) "conferencia (botao): o segundo ATENDE -> as duas chamadas se juntam sozinhas, sem clicar em Juntar, com audio nas duas (na conferencia=$naConf juntou sozinho=$($a1 - $a0) Juntar manual=$($j1 - $j0) SDK=$($c1 - $c0); $(($tons | ForEach-Object { "$($_.destino)=$($_.hzp) Hz" }) -join ', '))"
+                Btn $p 'Desligar todas' 0 0 | Out-Null; Start-Sleep 7
+                # e) pelo NOME do contato: 'bru' mostra o Bruno (929) abaixo do campo; o clique liga e junta sozinho
+                [W]::SetForegroundWindow($h) | Out-Null; Start-Sleep 1
+                [System.Windows.Forms.SendKeys]::SendWait('4004{ENTER}'); Start-Sleep 9
+                $a2 = LogConta 'conferência: juntar '
+                Btn $p 'Conferência' 0 0 | Out-Null; Start-Sleep 2
+                [System.Windows.Forms.SendKeys]::SendWait('bru'); Start-Sleep 2; Shot '16s7-conferencia-contato-pelo-nome' $p
+                $linhaBruno = @(UiaAll $p 'Bruno Suporte*929' 'Button') | Select-Object -First 1
+                if ($linhaBruno) { ClickEl $linhaBruno } else { [System.Windows.Forms.SendKeys]::SendWait('{ENTER}') }
+                Start-Sleep 14; Shot '16s8-conferencia-com-o-contato' $p
+                $a3 = LogConta 'conferência: juntar '
+                $inv929 = @(Select-String -Path shots\sip-fake.log -Pattern 'INVITE sip:929@' -ErrorAction SilentlyContinue).Count
+                CheckF 'multicall' ([bool]$linhaBruno -and $a3 -eq ($a2 + 1) -and $inv929 -ge 1 -and [bool](UiaFind $p 'Desligar todas' 'Button')) "conferencia (botao): contato escolhido pelo nome ('bru' -> Bruno, 929) entra na conferencia (linha do contato=$([bool]$linhaBruno) INVITE 929=$inv929 juntou=$($a3 - $a2))"
+                Btn $p 'Desligar todas' 0 0 | Out-Null; Start-Sleep 7
+                # (a chamada 4004 de volta, sozinha, para o teste seguinte)
+                [W]::SetForegroundWindow($h) | Out-Null; Start-Sleep 1
+                [System.Windows.Forms.SendKeys]::SendWait('4004{ENTER}'); Start-Sleep 9
               } else {
                 foreach ($t in 'duas chamadas: lista com a primeira em espera (Retomar) e o botao Juntar', 'duas chamadas: Retomar troca (a outra fica em espera)', 'duas chamadas: Juntar faz a conferencia a tres', 'duas chamadas: desligar a segunda volta para a primeira, fora da espera') { CheckF 'multicall' $false $t }
               }
@@ -843,6 +987,13 @@ jobs:
               # 68: as quatro abas com UMA fonte so; a janela encolhida ate onde deixa (largura minima) ainda mostra as quatro
               [W]::MoveWindow($p.MainWindowHandle, $r.L, $r.T, 120, ($r.B - $r.T), $true) | Out-Null; Start-Sleep 4
               $rm = Rect $p; Shot '25a-janela-na-largura-minima' $p
+              # 69: na largura minima o "Atualizar" de Contatos e so o icone (nao corta mais "Atualiz…"); os outros cabem inteiros
+              $bAt = UiaFind $p 'Atualizar' 'Button'; $bNovo = UiaFind $p 'Novo contato' 'Button'; $bOc = @(UiaAll $p 'Ocultos (*' 'Button') | Select-Object -First 1
+              $larg = if ($bAt) { [int]$bAt.Current.BoundingRectangle.Width } else { -1 }
+              $dentroB = @($bAt, $bNovo, $bOc | Where-Object { $_ } | Where-Object { $b = $_.Current.BoundingRectangle; $b.X -ge ($rm.L - 1) -and ($b.X + $b.Width) -le ($rm.R + 1) }).Count
+              Start-Sleep 2
+              $cortes = LogConta 'texto cortado no botão: (Atualizar|Novo contato|Ocultos)'
+              Check ([bool]$bAt -and $larg -gt 0 -and $larg -le 34 -and [bool]$bNovo -and [bool]$bOc -and $dentroB -eq 3 -and $cortes -eq 0) "contatos: na largura minima ($($rm.R - $rm.L) px) o Atualizar e so o icone ($larg px, com nome para leitor de tela e dica) e nada e cortado em portugues (botoes dentro da janela=$dentroB de 3, textos cortados no log=$cortes)"
               $ab = LogDoApp 'abas: fonte'; $mw = LogDoApp 'janela: largura m'
               $fonte = if ($ab -match 'fonte (\d+) px') { [int]$Matches[1] } else { 0 }
               $abas = @('Discar', 'Contatos', 'Histórico', 'Gravações' | ForEach-Object { UiaFind $p $_ 'TabItem' } | Where-Object { $_ })
@@ -884,6 +1035,9 @@ jobs:
             Set-ItemProperty -Path $tema -Name AppsUseLightTheme -Value 0 -Type DWord
             $p = Run 'run5' 35
             Shot '26-tema-escuro-discar' $p
+            # 69: tema do app "Igual ao Windows" (padrao): com o Windows no tema escuro o app abre ESCURO
+            $t5 = LogDoApp '\[Abratel\] tema: '
+            Check ($t5 -match 'tema: escuro \(escolha: Igual ao Windows; Windows: escuro\)' -and (TemaGuardado) -ne '2') "tema: padrao 'Igual ao Windows' -> com o Windows escuro o app abre no tema escuro ($t5; guardado=$(TemaGuardado))"
             $r = Rect $p
             if ($r) {
               $w = $r.R - $r.L
@@ -910,6 +1064,16 @@ jobs:
               $w = $r.R - $r.L
               [W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null; Start-Sleep 1
               Click ($r.L + [int]($w * 0.375)) ($r.T + 31 + 60 + 15); Start-Sleep 4; Shot '28b-idioma-windows-en-US-contatos' $p
+              # 69: Contatos na largura minima em INGLES: "Refresh" so o icone, "New contact" e "Hidden (1)" inteiros
+              $c0en = LogConta 'texto cortado no botão: (Refresh|New contact|Hidden)'
+              [W]::MoveWindow($p.MainWindowHandle, $r.L, $r.T, 120, ($r.B - $r.T), $true) | Out-Null; Start-Sleep 5
+              $rmE = Rect $p; Shot '28b1-idioma-windows-en-US-contatos-largura-minima' $p
+              $eAt = UiaFind $p 'Refresh' 'Button'; $eNovo = UiaFind $p 'New contact' 'Button'; $eOc = @(UiaAll $p 'Hidden (*' 'Button') | Select-Object -First 1
+              $largE = if ($eAt) { [int]$eAt.Current.BoundingRectangle.Width } else { -1 }
+              $dentroE = @($eAt, $eNovo, $eOc | Where-Object { $_ } | Where-Object { $b = $_.Current.BoundingRectangle; $b.X -ge ($rmE.L - 1) -and ($b.X + $b.Width) -le ($rmE.R + 1) }).Count
+              $c1en = LogConta 'texto cortado no botão: (Refresh|New contact|Hidden)'
+              Check ([bool]$eAt -and $largE -gt 0 -and $largE -le 34 -and [bool]$eNovo -and $dentroE -ge 2 -and $c1en -eq $c0en) "contatos: na largura minima em ingles ($($rmE.R - $rmE.L) px) o Refresh e so o icone ($largE px) e nada e cortado (botoes dentro da janela=$dentroE, textos cortados no log=$($c1en - $c0en))"
+              [W]::MoveWindow($p.MainWindowHandle, $r.L, $r.T, ($r.R - $r.L), ($r.B - $r.T), $true) | Out-Null; Start-Sleep 3
               Click ($r.L + [int]($w * 0.625)) ($r.T + 31 + 60 + 15); Start-Sleep 4; Shot '28c-idioma-windows-en-US-historico' $p
               Click ($r.L + [int]($w * 0.125)) ($r.T + 31 + 60 + 15); Start-Sleep 2
               [System.Windows.Forms.SendKeys]::SendWait('4004{ENTER}'); Start-Sleep 9; Shot '28d-idioma-windows-en-US-em-chamada' $p
@@ -964,7 +1128,7 @@ jobs:
               [System.Windows.Forms.SendKeys]::SendWait('.com.br'); Start-Sleep 1
               Btn $p 'Enviar' 0 0 | Out-Null; Start-Sleep 8; Shot '32-suporte-enviado' $p
               $sup = @(Select-String -Path shots\sip-fake.log -Pattern 'SUPORTE recebido' | ForEach-Object { $_.Line }) | Select-Object -Last 1
-              Check ($sup -match "chave=sim" -and $sup -match "plataforma=windows" -and $sup -match 'linphonerc.txt' -and $sup -notmatch 'app\.log' -and $sup -match 'senha_no_config=nao' -and $sup -match 'Teste do formulario' -and $sup -match "email='ci@exemplo.com.br'" -and $sup -match 'versao=68' -and $sup -match 'discados=([1-9]\d*)' -and $sup -match 'contas=[1-9]') "suporte: chamado enviado com chave, e-mail, versao 68, contas, numeros discados e linphonerc sem senha; SEM o log (nao marcado) :: $sup"
+              Check ($sup -match "chave=sim" -and $sup -match "plataforma=windows" -and $sup -match 'linphonerc.txt' -and $sup -notmatch 'app\.log' -and $sup -match 'senha_no_config=nao' -and $sup -match 'Teste do formulario' -and $sup -match "email='ci@exemplo.com.br'" -and $sup -match 'versao=69' -and $sup -match 'discados=([1-9]\d*)' -and $sup -match 'contas=[1-9]') "suporte: chamado enviado com chave, e-mail, versao 68, contas, numeros discados e linphonerc sem senha; SEM o log (nao marcado) :: $sup"
               Check ($sup -match "mensagem='Teste do formulario de suporte pelo CI volta'" -and $sup -match "nome='Teste CI X'" -and $sup -notmatch '\\t') "suporte: Tab e Shift+Tab mudam de campo na mensagem, sem escrever tabulacao :: $sup"
               # 68: com "Enviar tambem o registro (log)" marcado vai o app.log, so o fim (ate ~300 KB por arquivo, 2 arquivos)
               $tick = UiaFind $p 'Enviar também o registro (log)' 'CheckBox'
@@ -996,6 +1160,139 @@ jobs:
             }
             Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 3
             [IO.File]::WriteAllLines($rc.FullName, [string[]]$cfgOrig)
+            # 8) 69: INDICADOR DE ESTADO DA CONTA (linha de baixo): verde + visto = registrado, amarelo + relogio = conectando,
+            #    vermelho + X = fora do ar. O servidor de mentira passa a recusar / nao responder / aceitar os REGISTER.
+            #    Duas contas (928 em uso e 929) para ver o estado de cada uma na lista e a troca.
+            $cfg10 = @($cfgOrig)
+            if (-not ($cfg10 | Where-Object { $_ -eq '[proxy_1]' })) { $cfg10 += @('', '[proxy_1]', 'reg_proxy=<sip:127.0.0.1:5066;transport=udp>', 'reg_identity="Teste CI 2" <sip:929@127.0.0.1>', 'reg_expires=3600', 'reg_sendregister=1') }
+            [IO.File]::WriteAllLines($rc.FullName, [string[]]$cfg10)
+            Registro 'aceitar'
+            $p = Run 'run10' 35
+            $h = $p.MainWindowHandle
+            function Ind($ramal) { $e = @(UiaAll $p "Estado do ramal ${ramal}:*" 'Button') | Select-Object -First 1; if ($e) { return $e.Current.Name }; return '' }
+            function AbreInd { $e = @(UiaAll $p 'Estado do ramal*' 'Button') | Select-Object -First 1; if ($e) { ClickEl $e; Start-Sleep 2 } }
+            function Linhas { return (@(UiaAll $p '*: *' 'Button') | ForEach-Object { $_.Current.Name } | Where-Object { $_ -notmatch '^Estado do ramal' }) -join ' | ' }
+            if ($h -ne [IntPtr]::Zero) {
+              [W]::SetForegroundWindow($h) | Out-Null; Start-Sleep 1
+              Shot '36-estado-conectado' $p
+              $i1 = Ind '928'
+              AbreInd; Shot '36a-estado-conectado-detalhe' $p
+              $m1 = UiaHas $p 'O ramal está conectado*'; $l1 = Linhas
+              Check ($i1 -eq 'Estado do ramal 928: Conectado' -and [bool]$m1 -and $l1 -match 'Ramal 929[^|]*: Conectado') "estado da conta: registrado = verde 'Conectado'; o clique mostra o motivo numa frase e as contas, cada uma com o seu estado ($i1 | $m1 | $l1)"
+              [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1
+              # servidor RECUSA o registro (403)
+              Registro 'recusar'
+              Btn $p 'Reconectar' 0 0 | Out-Null; Start-Sleep 10; Shot '36b-estado-registro-recusado' $p
+              $i2 = Ind '928'
+              AbreInd; Shot '36c-estado-registro-recusado-detalhe' $p
+              $m2 = UiaHas $p 'Senha recusada — configure o ramal novamente.'; $l2 = Linhas; $cfgB = [bool](UiaFind $p 'Configurar o ramal' 'Button')
+              Check ($i2 -eq 'Estado do ramal 928: Senha recusada' -and [bool]$m2 -and $cfgB -and $l2 -match 'Ramal 929[^|]*: Conectado') "estado da conta: registro recusado (403) = vermelho 'Senha recusada', com o motivo e 'Configurar o ramal'; a outra conta segue 'Conectado' ($i2 | $m2 | botao=$cfgB | $l2 | $(LogDoApp 'Abratel: registration failed'))"
+              [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1
+              # servidor pede a senha e recusa SEMPRE (401): mesmo aviso, sem janela pedindo senha
+              Registro 'senha'
+              Btn $p 'Reconectar' 0 0 | Out-Null; Start-Sleep 12; Shot '36d-estado-senha-recusada-401' $p
+              $i3 = Ind '928'
+              $pede = UiaHas $p '*uthenti*'; if (-not $pede) { $pede = UiaHas $p 'Autentica*' }
+              Check ($i3 -eq 'Estado do ramal 928: Senha recusada' -and -not $pede) "estado da conta: senha recusada pelo servidor (401) = vermelho 'Senha recusada', sem janela pedindo senha ($i3 | janela de senha='$pede' | $(LogDoApp 'registro: o servidor recusou a senha') | $(LogDoApp 'Abratel: registration failed'))"
+              # com varias contas o indicador e o da conta EM USO: troca para a 929 (registrada) e volta
+              AbreInd
+              $l929 = @(UiaAll $p 'Ramal 929*: *' 'Button') | Select-Object -First 1
+              if ($l929) { ClickEl $l929 }; Start-Sleep 3; Shot '36e-estado-conta-em-uso-929' $p
+              $i4 = Ind '929'
+              AbreInd; Shot '36e1-estado-lista-de-contas' $p
+              $l4 = Linhas
+              $l928 = @(UiaAll $p '*: Senha recusada' 'Button') | Where-Object { $_.Current.Name -notmatch '^Estado do ramal' } | Select-Object -First 1
+              Check ($i4 -eq 'Estado do ramal 929: Conectado' -and [bool]$l928) "estado da conta: com varias contas o indicador mostra a conta em uso (929 verde) e a lista mostra o estado de cada uma ($i4 | $l4)"
+              if ($l928) { ClickEl $l928 } else { [System.Windows.Forms.SendKeys]::SendWait('{ESC}') }
+              Start-Sleep 3
+              # servidor NAO RESPONDE: amarelo "Conectando..."
+              Registro 'mudo'
+              Btn $p 'Reconectar' 0 0 | Out-Null; Start-Sleep 5; Shot '36f-estado-conectando' $p
+              $i5 = Ind '928'
+              AbreInd; Shot '36g-estado-conectando-detalhe' $p
+              $m5 = UiaHas $p 'Conectando… aguarde*'
+              [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1
+              Check ($i5 -like 'Estado do ramal 928: Conectando*' -and [bool]$m5) "estado da conta: servidor sem responder = amarelo 'Conectando...' ($i5 | $m5)"
+              # servidor volta a aceitar: verde de novo
+              Registro 'aceitar'
+              Start-Sleep 12
+              if ((Ind '928') -ne 'Estado do ramal 928: Conectado') { Start-Sleep 12; Btn $p 'Reconectar' 0 0 | Out-Null; Start-Sleep 10 }
+              $i6 = Ind '928'; Shot '36h-estado-conectado-de-novo' $p
+              Check ($i6 -eq 'Estado do ramal 928: Conectado') "estado da conta: o servidor volta a aceitar = verde 'Conectado' de novo ($i6)"
+              "estado da conta, no log do app:"
+              Get-ChildItem "$env:LOCALAPPDATA\abratel-softphone" -Recurse -Filter *.log -ErrorAction SilentlyContinue | ForEach-Object { Select-String -Path $_.FullName -Pattern 'estado do ramal 92' } | Select-Object -Last 14 | ForEach-Object { $_.Line -replace '^.*MESSAGE ', '' }
+            } else { Check $false 'estado da conta: o app nao abriu (run10)' }
+            Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 3
+            Registro 'aceitar'
+            [IO.File]::WriteAllLines($rc.FullName, [string[]]$cfgOrig)
+            # 9) 69: TEMA (Configuracoes > Janela > Tema): Claro / Escuro / Igual ao Windows (padrao). Muda na hora, fica
+            #    guardado, e no "Igual ao Windows" acompanha a troca do tema do Windows com o app aberto.
+            TemaWindows $false
+            "tema guardado antes: $(TemaGuardado) em $(TemaChave)"
+            $p = Run 'run11' 35
+            $h = $p.MainWindowHandle
+            function AbreConfig { [W]::SetForegroundWindow($h) | Out-Null; Start-Sleep 1; $q = Rect $p; Click ($q.R - 29) ($q.T + 31 + 26); Start-Sleep 3; Btn $p 'Configurações' 0 0 'MenuItem' | Out-Null; Start-Sleep 7 }
+            function FechaConfig { if (UiaHas $p 'Manter a janela sempre por cima*') { [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 3 } }
+            function TemaLog { return (LogDoApp '\[Abratel\] tema: ') }
+            if ($h -ne [IntPtr]::Zero) {
+              $t0 = TemaLog
+              AbreConfig; Shot 'T0-configuracoes-tema-igual-ao-windows-claro' $null
+              $rbC = UiaFind $p 'Claro' 'RadioButton'; $rbE = UiaFind $p 'Escuro' 'RadioButton'; $rbW = UiaFind $p 'Igual ao Windows' 'RadioButton'
+              Check ([bool](UiaHas $p 'Tema') -and [bool]$rbC -and [bool]$rbE -and [bool]$rbW -and $t0 -match 'tema: claro \(escolha: Igual ao Windows') "tema: Configuracoes tem Tema com Claro / Escuro / Igual ao Windows; padrao Igual ao Windows ($t0)"
+              # ESCURO: muda na hora (o app nao reinicia: mesmo processo) e fica guardado
+              if ($rbE) { ClickEl $rbE }; Start-Sleep 4
+              $t1 = TemaLog; $g1 = TemaGuardado
+              Shot 'T1-configuracoes-escuro-na-hora' $null
+              FechaConfig; Shot 'T1a-discar-escuro-na-hora' $p
+              Check ($t1 -match 'tema: escuro \(escolha: Escuro' -and $g1 -eq '2' -and -not $p.HasExited) "tema: Escuro aplica na hora, sem reiniciar, e fica guardado ($t1; guardado=$g1; $(LogDoApp 'Abratel: title bar'))"
+            }
+            Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 3
+            # abre de novo: continua escuro (com o Windows claro). Passeio pelas telas no tema ESCURO
+            $p = Run 'run11b' 35
+            $h = $p.MainWindowHandle
+            if ($h -ne [IntPtr]::Zero) {
+              $t2 = TemaLog
+              Check ($t2 -match 'tema: escuro \(escolha: Escuro') "tema: a escolha Escuro continua depois de fechar e abrir o app, com o Windows claro ($t2)"
+              Passeio $p 'T-escuro'
+              # IGUAL AO WINDOWS: volta ao claro (Windows claro) na hora; troca-se o tema do Windows com o app aberto
+              AbreConfig
+              $rbW = UiaFind $p 'Igual ao Windows' 'RadioButton'; if ($rbW) { ClickEl $rbW }; Start-Sleep 4
+              $t3 = TemaLog; FechaConfig
+              TemaWindows $true; Start-Sleep 5
+              $t4 = TemaLog; Shot 'T2-igual-ao-windows-windows-ficou-escuro' $p
+              TemaWindows $false; Start-Sleep 5
+              $t5b = TemaLog; Shot 'T2a-igual-ao-windows-windows-ficou-claro' $p
+              Check ($t3 -match 'tema: claro \(escolha: Igual ao Windows' -and $t4 -match 'tema: escuro \(escolha: Igual ao Windows; Windows: escuro\)' -and $t5b -match 'tema: claro \(escolha: Igual ao Windows' -and (TemaGuardado) -eq '0') "tema: Igual ao Windows acompanha a troca do tema do Windows com o app aberto (claro -> escuro -> claro) :: $t3 | $t4 | $t5b"
+              # CLARO com o Windows ESCURO: o app fica claro. Passeio pelas telas no tema CLARO
+              AbreConfig
+              $rbC = UiaFind $p 'Claro' 'RadioButton'; if ($rbC) { ClickEl $rbC }; Start-Sleep 4
+              FechaConfig
+              TemaWindows $true; Start-Sleep 5
+              $t6 = TemaLog; Shot 'T3-claro-com-o-windows-escuro' $p
+              Check ($t6 -match 'tema: claro \(escolha: Claro' -and (TemaGuardado) -eq '1') "tema: Claro fica claro mesmo com o Windows no tema escuro ($t6)"
+              Passeio $p 'T-claro'
+              TemaWindows $false; Start-Sleep 3
+            } else { Check $false 'tema: o app nao abriu (run11b)' }
+            Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 3
+            # tela de ATIVACAO (sem conta) no tema escuro e no claro
+            TemaGravar 2
+            [IO.File]::WriteAllText($rc.FullName, "[sip]`n")
+            $p = Run 'run11c' 40
+            Shot 'T-escuro-00-ativacao' $p
+            Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 3
+            TemaGravar 1
+            [IO.File]::WriteAllText($rc.FullName, "[sip]`n")
+            $p = Run 'run11d' 40
+            Shot 'T-claro-00-ativacao' $p
+            Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 3
+            # volta ao padrao (Igual ao Windows, Windows claro) e a conta de teste, para o teste do instalador
+            TemaGravar 0
+            TemaWindows $false
+            [IO.File]::WriteAllLines($rc.FullName, [string[]]$cfgOrig)
+            "textos de botao cortados (log do app, todas as execucoes):"
+            Get-ChildItem "$env:LOCALAPPDATA\abratel-softphone" -Recurse -Filter *.log -ErrorAction SilentlyContinue | ForEach-Object { Select-String -Path $_.FullName -Pattern 'texto cortado no bot' } | ForEach-Object { $_.Line -replace '^.*MESSAGE ', '' } | Sort-Object -Unique
+            $cortConf = LogConta 'texto cortado no botão: (Conferência|Conference)'
+            Check ($cortConf -eq 0) "conferencia (botao): o nome do botao nunca e cortado, nem na largura minima (cortes no log=$cortConf)"
             "idioma: como cada idioma foi aplicado: $(($script:idiomaComo.GetEnumerator() | ForEach-Object { "$($_.Key) = $($_.Value)" }) -join '; ')"
             Stop-Process -Id $srv.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 1
             # o que os logs dizem
@@ -1094,7 +1391,7 @@ jobs:
           $linhas | ForEach-Object { $_ }
           $falhas = @($linhas | Where-Object { $_ -match '^FALHOU' })
           "{0} conferencia(s), {1} falha(s)" -f $linhas.Count, $falhas.Count
-          foreach ($precisa in 'sobre: versao 68', 'gravacoes: aba Gravacoes', 'gravacoes: tocando dentro do app', 'configuracoes: Esc fecha', 'contas: conta da ativacao sem aviso', 'contas: o nome da conta mudou', 'contas: remover pede confirmacao', 'contas: Adicionar conta so aceita', 'suporte: nome e e-mail obrigatorios', 'suporte: Tab e Shift', 'suporte: com o log marcado', 'abas: mesma fonte', 'dica de fixar: aparece', 'atender sozinho: desligado ao abrir', 'conferencia: audio G.711', 'conferencia: chamada que recebe G.711', 'link de ativacao com o app aberto', 'link de ativacao ja usado', 'link de ativacao com o app fechado', 'instalador: Menu Iniciar', 'instalador: atalho na Area de Trabalho', 'chave recusada: Contas mostra', 'conferencia: teclado, Mudo e Espera', 'conferencia: duas chamadas ao mesmo numero', 'instalador: link abratelphone-config', 'DTMF G.711', 'DTMF Opus \+ telephone-event/48000', 'DTMF Opus \+ SO telephone-event/8000 \(PT da oferta\)', 'PT 101', 'SDP: a oferta tem Opus', 'migracao: Opus religado', 'idioma: Windows pt-BR', 'idioma: Windows en-US, com conta', 'janela: reabre do tamanho', 'rediscar:', 'DTMF: a linha Enviado', 'duas chamadas: lista', 'suporte: chamado enviado', 'contatos: sem abratel_contacts_url', 'instalador: depois do instalador silencioso', 'instalador: instalador com telas') {
+          foreach ($precisa in 'sobre: versao 69', 'gravacoes: aba Gravacoes', 'gravacoes: tocando dentro do app', 'configuracoes: Esc fecha', 'contas: conta da ativacao sem aviso', 'contas: o nome da conta mudou', 'contas: remover pede confirmacao', 'contas: Adicionar conta so aceita', 'suporte: nome e e-mail obrigatorios', 'suporte: Tab e Shift', 'suporte: com o log marcado', 'abas: mesma fonte', 'dica de fixar: aparece', 'atender sozinho: desligado ao abrir', 'conferencia: audio G.711', 'conferencia: chamada que recebe G.711', 'link de ativacao com o app aberto', 'link de ativacao ja usado', 'link de ativacao com o app fechado', 'instalador: Menu Iniciar', 'instalador: atalho na Area de Trabalho', 'chave recusada: Contas mostra', 'conferencia: teclado, Mudo e Espera', 'conferencia: duas chamadas ao mesmo numero', 'instalador: link abratelphone-config', 'DTMF G.711', 'DTMF Opus \+ telephone-event/48000', 'DTMF Opus \+ SO telephone-event/8000 \(PT da oferta\)', 'PT 101', 'SDP: a oferta tem Opus', 'migracao: Opus religado', 'idioma: Windows pt-BR', 'idioma: Windows en-US, com conta', 'janela: reabre do tamanho', 'rediscar:', 'DTMF: a linha Enviado', 'duas chamadas: lista', 'suporte: chamado enviado', 'contatos: sem abratel_contacts_url', 'instalador: depois do instalador silencioso', 'instalador: instalador com telas', 'estado da conta: indicador na tela principal', 'estado da conta: registrado = verde', 'estado da conta: registro recusado', 'estado da conta: senha recusada pelo servidor', 'estado da conta: com varias contas', 'estado da conta: servidor sem responder', 'estado da conta: o servidor volta a aceitar', 'conferencia \(botao\): segundo OCUPADO', 'conferencia \(botao\): segundo NAO ATENDE', 'conferencia \(botao\): o usuario desiste', 'conferencia \(botao\): o segundo ATENDE', 'conferencia \(botao\): contato escolhido', 'conferencia \(botao\): o nome do botao', 'contatos: na largura minima \(', 'contatos: na largura minima em ingles', "tema: padrao 'Igual ao Windows'", 'tema: Configuracoes tem Tema', 'tema: Escuro aplica na hora', 'tema: a escolha Escuro continua', 'tema: Igual ao Windows acompanha', 'tema: Claro fica claro') {
             if (-not ($linhas | Where-Object { $_ -match $precisa })) { $falhas += "nao rodou: $precisa"; "FALTOU a conferencia: $precisa" }
           }
           if ($falhas.Count -gt 0) { throw "conferencias com falha: $($falhas.Count)" }

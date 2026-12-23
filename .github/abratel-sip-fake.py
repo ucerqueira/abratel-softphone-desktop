@@ -33,6 +33,12 @@ Tambem (6.2.5.9):
      Linhas "TOM recebido ..." e GET /audio (JSON por porta).
 (68) GET /app/sp/<token>  link de ativacao de mentira: XML de provisionamento com uma conta a mais (ramal 93N no
      slot N); cada token so e entregue UMA vez (a segunda busca leva 410, e conta); "ci-usado..." sempre 410.
+(69) GET /registro?modo=aceitar|recusar|senha|mudo  como o servidor responde aos REGISTER a partir de agora: 200 (padrao),
+     403 Forbidden, 401 com desafio Digest para SEMPRE (senha recusada) ou nada (servidor que nao responde). Para o
+     indicador de estado da conta (verde / amarelo / vermelho).
+(69) 4486  ocupado: 180 e, 1,5 s depois, 486 Busy Here.   4480  nao atende: 180 e, 6 s depois, 480.
+     4999  toca para sempre (so 180): o usuario desiste (CANCEL -> 200 + 487 Request Terminated).
+     Para o botao "Conferencia" (volta sozinho a primeira chamada).
   GET  /ligar?de=N    o servidor LIGA para o ramal 928 (INVITE para o Contact do REGISTER) e mostra a resposta do app
                       (180 = chamada em espera aceita; 486 = ocupado, chamada em espera desligada).
 """
@@ -81,6 +87,9 @@ primeiro_get = [0.0]
 
 
 SENHA_SEMEADA = "SegredoCI123"
+registro_modo = ["aceitar"]   # (69) aceitar | recusar (403) | senha (401 sempre) | mudo (sem resposta)
+SEM_ATENDER = {"4486": (486, "Busy Here", 1.5), "4480": (480, "Temporarily Unavailable", 6.0), "4999": (0, "", 0)}
+tocando = {}                  # (69) Call-ID de um INVITE que so toca -> (addr, linhas do INVITE)
 ativacoes = {}  # token do link de ativacao -> quantas vezes foi buscado
 XML_ATIVACAO = """<?xml version="1.0" encoding="UTF-8"?>
 <config xmlns="http://www.linphone.org/xsds/lpconfig.xsd" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.linphone.org/xsds/lpconfig.xsd lpconfig.xsd">
@@ -184,6 +193,17 @@ class Contatos(http.server.BaseHTTPRequestHandler):
                 self.send_response(200)
                 self.send_header("Content-Type", "application/xml")
                 print(time.strftime("%H:%M:%S"), "ATIVACAO GET /app/sp/%s -> 200 (busca numero 1, conta 93%d no slot %d) UA=%s" % (token, slot, slot, self.headers.get("User-Agent")), flush=True)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if self.path.startswith("/registro"):
+            modo = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("modo", ["aceitar"])[0]
+            if modo in ("aceitar", "recusar", "senha", "mudo"):
+                registro_modo[0] = modo
+            print(time.strftime("%H:%M:%S"), "REGISTRO: a partir de agora o servidor responde no modo '%s'" % registro_modo[0], flush=True)
+            body = registro_modo[0].encode()
+            self.send_response(200)
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
@@ -575,14 +595,48 @@ while True:
         fromu = _re.search(r"sip:([^@>;]+)@", header(lines, "from", "f"))
         validade = "0" if (exp == "0" or (cexp and cexp.group(1) == "0")) else (cexp.group(1) if cexp else exp)
         print("   REGISTER de %s, expires=%s" % (fromu.group(1) if fromu else "?", validade), flush=True)
+        if registro_modo[0] == "mudo":
+            print("   REGISTER sem resposta (modo mudo)", flush=True)
+            continue
+        if registro_modo[0] == "recusar":
+            print("   REGISTER recusado: 403 Forbidden", flush=True)
+            reply(addr, 403, "Forbidden", lines)
+            continue
+        if registro_modo[0] == "senha":
+            print("   REGISTER recusado: 401 Unauthorized (desafio Digest; %s Authorization)" % ("COM" if header(lines, "authorization") else "sem"), flush=True)
+            reply(addr, 401, "Unauthorized", lines, ['WWW-Authenticate: Digest realm="127.0.0.1", nonce="ci%d", algorithm=MD5, qop="auth"' % random.randint(100000, 999999)])
+            continue
         if fromu and validade != "0":
             # o Contact do app nao traz a porta: vale o endereco de onde o REGISTER veio
             contato_app[fromu.group(1)] = addr
         reply(addr, 200, "OK", lines, contact + ["Expires: 3600"])
     elif method == "INVITE":
         reply(addr, 180, "Ringing", lines, ["Contact: <sip:%s:%d>" % (HOST, PORT)])
+        destino_inv = first.split(" ")[1].split(":", 1)[1].split("@")[0]
+        cid = header(lines, "call-id", "i")
+        if destino_inv in SEM_ATENDER:
+            # (69) nao atende: ocupado, sem resposta ou tocando para sempre
+            if cid in tocando:
+                continue  # (retransmissao do mesmo INVITE)
+            codigo, motivo, espera = SEM_ATENDER[destino_inv]
+            tocando[cid] = (addr, lines)
+            print("   INVITE para %s: NAO atende (%s)" % (destino_inv, "%d %s em %.1f s" % (codigo, motivo, espera) if codigo else "toca ate o app desistir"), flush=True)
+            if codigo:
+                def recusa(cid=cid, codigo=codigo, motivo=motivo, espera=espera):
+                    time.sleep(espera)
+                    pend = tocando.pop(cid, None)
+                    if pend:
+                        print(time.strftime("%H:%M:%S"), "   resposta final ao INVITE: %d %s" % (codigo, motivo), flush=True)
+                        reply(pend[0], codigo, motivo, pend[1])
+                threading.Thread(target=recusa, daemon=True).start()
+            continue
         threading.Thread(target=answer_invite, args=(addr, lines, text, first), daemon=True).start()
     else:
         reply(addr, 200, "OK", lines)
+        if method == "CANCEL":
+            pend = tocando.pop(header(lines, "call-id", "i"), None)
+            if pend:
+                print("   CANCEL de uma chamada que so tocava: 487 Request Terminated ao INVITE", flush=True)
+                reply(pend[0], 487, "Request Terminated", pend[1])
         if method in ("BYE", "CANCEL"):
             resumo(header(lines, "call-id", "i"))
