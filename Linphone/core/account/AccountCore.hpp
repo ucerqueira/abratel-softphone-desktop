@@ -39,8 +39,8 @@ public:
 	    LinphoneEnums::RegistrationState registrationState READ getRegistrationState NOTIFY registrationStateChanged)
 	// Abratel 69: why the last registration failed (SIP code of the answer, 0 = no answer) and whether the computer
 	// had a network at that moment; for the status indicator of the main screen
-	Q_PROPERTY(int abratelRegCode MEMBER mAbratelRegCode NOTIFY registrationStateChanged)
-	Q_PROPERTY(bool abratelNetworkReachable MEMBER mAbratelNetworkReachable NOTIFY registrationStateChanged)
+	Q_PROPERTY(int abratelRegCode READ getAbratelRegCode NOTIFY registrationStateChanged)
+	Q_PROPERTY(bool abratelNetworkReachable READ getAbratelNetworkReachable NOTIFY registrationStateChanged)
 	Q_PROPERTY(bool isDefaultAccount READ getIsDefaultAccount NOTIFY defaultAccountChanged)
 	Q_PROPERTY(int unreadNotifications READ getUnreadNotifications NOTIFY unreadNotificationsChanged)
 	Q_PROPERTY(int unreadCallNotifications READ getUnreadCallNotifications NOTIFY unreadCallNotificationsChanged)
@@ -264,6 +264,16 @@ private:
 	LinphoneEnums::RegistrationState mRegistrationState;
 	int mAbratelRegCode = 0;
 	bool mAbratelNetworkReachable = true;
+
+public:
+	int getAbratelRegCode() const {
+		return mAbratelRegCode;
+	}
+	bool getAbratelNetworkReachable() const {
+		return mAbratelNetworkReachable;
+	}
+
+private:
 	int mUnreadNotifications = 0;
 	int mUnreadCallNotifications = 0;
 	int mUnreadMessageNotifications = 0;

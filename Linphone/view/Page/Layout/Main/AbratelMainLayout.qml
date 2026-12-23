@@ -3461,7 +3461,9 @@ Item {
 											color: mainItem.cText
 											font.pixelSize: 13
 											font.weight: 500
-											maximumLineCount: 1
+											// (69: two lines in the narrow window instead of "Ramal 928 · A…")
+											wrapMode: Text.WordWrap
+											maximumLineCount: 2
 											elide: Text.ElideRight
 										}
 										Text {
@@ -3471,7 +3473,8 @@ Item {
 												  + mainItem.accountStatus(accountRow.acc).brief
 											color: mainItem.cMuted
 											font.pixelSize: 11
-											maximumLineCount: 1
+											wrapMode: Text.WordWrap
+											maximumLineCount: 2
 											elide: Text.ElideRight
 										}
 									}
@@ -5259,28 +5262,25 @@ Item {
 				// the extension, always whole
 				Text {
 					objectName: "statusExtension"
-					visible: mainItem.notice.length === 0 && mainItem.extension.length > 0
+					visible: mainItem.extension.length > 0
 					text: mainItem.extension
 					color: mainItem.cText
 					font.pixelSize: 11
 					font.weight: 700
 					maximumLineCount: 1
 				}
-				// the state in two words, always whole; a notice of the app takes the place of everything for a moment
+				// the state in two words, always whole
 				Text {
 					objectName: "statusLine"
-					Layout.fillWidth: mainItem.notice.length > 0
-					text: mainItem.notice.length > 0 ? mainItem.notice : (mainItem.extension.length > 0 ? "·  " : "") + mainItem.regText
-					color: mainItem.notice.length > 0 && mainItem.noticeIsError ? mainItem.cRed : mainItem.cText
+					text: (mainItem.extension.length > 0 ? "·  " : "") + mainItem.regText
+					color: mainItem.cText
 					font.pixelSize: 11
 					maximumLineCount: 1
-					elide: Text.ElideRight
 				}
 				// the name the user gave to the account (or the account added by hand): what is left of the line
 				Text {
 					objectName: "statusName"
 					Layout.fillWidth: true
-					visible: mainItem.notice.length === 0
 					text: mainItem.customName(mainItem.account).length > 0 || mainItem.manualInfo(mainItem.account) ? "·  " + mainItem.accountLabel(mainItem.account) : ""
 					color: mainItem.cMuted
 					font.pixelSize: 11
@@ -5345,6 +5345,39 @@ Item {
 						//: "Reconectar o ramal (registrar de novo)"
 						text: qsTr("abratel_reconnect_tooltip")
 					}
+				}
+			}
+			// a notice of the app ("Ramal reconectado", "Gravação salva...") covers the line for a few seconds. Whole, never
+			// cut: a long one takes two or three lines and the box grows upwards, over the bottom of the screen.
+			Rectangle {
+				id: noticeBox
+				visible: mainItem.notice.length > 0
+				z: 5
+				anchors.left: parent.left
+				anchors.right: parent.right
+				anchors.bottom: parent.bottom
+				height: Math.max(parent.height, noticeText.implicitHeight + 8)
+				color: DefaultStyle.grey_100
+				Rectangle {
+					anchors.top: parent.top
+					width: parent.width
+					height: 1
+					color: mainItem.cLine
+				}
+				Text {
+					id: noticeText
+					objectName: "statusNotice"
+					anchors.left: parent.left
+					anchors.right: parent.right
+					anchors.leftMargin: mainItem.pad
+					anchors.rightMargin: mainItem.pad
+					anchors.verticalCenter: parent.verticalCenter
+					text: mainItem.notice
+					Accessible.name: text
+					color: mainItem.noticeIsError ? mainItem.cRed : mainItem.cText
+					font.pixelSize: 11
+					wrapMode: Text.WordWrap
+					maximumLineCount: 4
 				}
 			}
 			MouseArea {
