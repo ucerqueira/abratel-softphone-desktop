@@ -4657,6 +4657,9 @@ Item {
 									font.pixelSize: 13
 									font.weight: 700
 									elide: Text.ElideRight
+									// (69: one line: a long contact name used to take three and leave the row)
+									wrapMode: Text.NoWrap
+									maximumLineCount: 1
 								}
 								Text {
 									Layout.fillWidth: true
