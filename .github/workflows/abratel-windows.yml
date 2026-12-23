@@ -462,6 +462,9 @@ jobs:
             Engrenagem $null; Shot "$pre-10-menu" $p; Esc
             Engrenagem 'Atalhos'; Shot "$pre-11-atalhos" $p; Aba 'Discar'
             Engrenagem 'Contas'; Shot "$pre-12-contas" $p
+            # (confirmacao de remover a conta: so a foto; Cancelar)
+            $lx = @(UiaAll $p 'Remover conta' 'Button') | Select-Object -First 1
+            if ($lx) { ClickEl $lx; Start-Sleep 2; Shot "$pre-12a-contas-remover-confirmacao" $p; Btn $p 'Cancelar' 0 0 | Out-Null; Start-Sleep 1 }
             Btn $p 'Adicionar conta' 0 0 | Out-Null; Start-Sleep 2; Shot "$pre-13-contas-link-de-ativacao" $p; Btn $p 'Cancelar' 0 0 | Out-Null; Start-Sleep 1; Aba 'Discar'
             Engrenagem 'Suporte'; Shot "$pre-14-suporte" $p; Aba 'Discar'
             Engrenagem 'Sobre'; Shot "$pre-15-sobre" $p; Aba 'Discar'

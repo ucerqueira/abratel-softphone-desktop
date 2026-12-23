@@ -1535,7 +1535,7 @@ Item {
 				anchors.verticalCenter: parent.verticalCenter
 				// (shrinkToFit: the width comes from the measured label, never from the text item itself - once cut, its own
 				//  width would keep it cut; and nothing is ever replaced by "…")
-				width: btn.shrinkToFit ? Math.min(Math.ceil(labelMetrics.advanceWidth) + 2, Math.max(10, btn.width - 12 - (btn.iconSource.length > 0 ? 21 : 0)))
+				width: btn.shrinkToFit ? Math.min(Math.ceil(labelProbe.implicitWidth) + 1, Math.max(10, btn.width - 12 - (btn.iconSource.length > 0 ? 21 : 0)))
 									   : Math.min(implicitWidth, Math.max(10, btn.width - 12 - (btn.iconSource.length > 0 ? 21 : 0)))
 				elide: btn.shrinkToFit ? Text.ElideNone : Text.ElideRight
 				// two lines at most, broken between words (never in the middle of a word)
@@ -1569,21 +1569,24 @@ Item {
 					best = words[i]
 			return best
 		}
-		TextMetrics {
-			id: wordMetrics
+		// (measured with text items like the label itself, never shown: the exact widths the label will have)
+		Text {
+			id: wordProbe
+			visible: false
 			font.pixelSize: btn.labelSize
 			font.weight: 500
-			text: btn.longestWord
+			text: btn.shrinkToFit ? btn.longestWord : ""
 		}
-		TextMetrics {
-			id: labelMetrics
+		Text {
+			id: labelProbe
+			visible: false
 			font.pixelSize: btn.fittedSize
 			font.weight: 500
-			text: btn.label
+			text: btn.shrinkToFit ? btn.label : ""
 		}
-		readonly property real labelRoom: Math.max(10, btn.width - 16 - (btn.iconSource.length > 0 ? 21 : 0))
-		readonly property int fittedSize: shrinkToFit && wordMetrics.advanceWidth + 2 > labelRoom
-										  ? Math.max(8, Math.floor(labelSize * (labelRoom - 2) / wordMetrics.advanceWidth)) : labelSize
+		readonly property real labelRoom: Math.max(10, btn.width - 14 - (btn.iconSource.length > 0 ? 21 : 0))
+		readonly property int fittedSize: shrinkToFit && wordProbe.implicitWidth + 1 > labelRoom
+										  ? Math.max(8, Math.floor(labelSize * (labelRoom - 1) / wordProbe.implicitWidth)) : labelSize
 		MouseArea {
 			id: btnArea
 			anchors.fill: parent
