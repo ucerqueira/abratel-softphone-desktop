@@ -1054,7 +1054,16 @@ Item {
 		}
 		historyItems = out
 	}
-	property var dialMatches: dialSuggesting ? dialSuggestions(numberBox.editText) : []
+	// what was really TYPED: the field completes a recent number by itself and leaves the completed end selected;
+	// that end is not part of the search (typing "49" must show 4910 and 4911, not only the one the field picked)
+	readonly property string dialTyped: {
+		var t = numberBox.editText
+		if (numberField.activeFocus && numberField.selectionStart > 0 && numberField.selectionStart < numberField.selectionEnd
+				&& numberField.selectionEnd === numberField.text.length && numberField.text === t)
+			return t.substring(0, numberField.selectionStart)
+		return t
+	}
+	property var dialMatches: dialSuggesting ? dialSuggestions(dialTyped) : []
 	function dialSuggestions(text) {
 		var raw = String(text || "").trim()
 		var letters = /[A-Za-zÀ-ÿ]/.test(raw)
@@ -1134,7 +1143,7 @@ Item {
 	property string suggestQuery: ""
 	onDialMatchesChanged: {
 		var list = dialMatches
-		var q = numberBox.editText.trim()
+		var q = dialTyped.trim()
 		var key = function (r) { return r.origem + "|" + r.numero + (r.origem === "agenda" ? "|" + r.nome : "") }
 		if (q !== suggestQuery || suggestModel.count === 0) {
 			suggestModel.clear()

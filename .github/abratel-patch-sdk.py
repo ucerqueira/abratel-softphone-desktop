@@ -237,6 +237,33 @@ AJUSTES_3 = [
 """),
 ]
 
+# 4) (71) SO PARA O TESTE DO CI (nao muda nada no uso normal, com placa de som): com "use_files" (o microfone do app e
+#    um arquivo), o participante LOCAL da conferencia ficava sem audio nenhum (a chamada sozinha toca o arquivo, a
+#    conferencia nao). Agora ele toca o mesmo arquivo, em repeticao, para a gravacao da conferencia poder ser medida
+#    com a "nossa voz" dentro (tom do arquivo de teste).
+AJUSTES += [
+    ("liblinphone/src/conference/session/audio-mixer.cpp",
+     """#include "mediastreamer2/msvolume.h"
+""",
+     """#include "mediastreamer2/msfileplayer.h"
+#include "mediastreamer2/msvolume.h"
+"""),
+    ("liblinphone/src/conference/session/audio-mixer.cpp",
+     """	audio_stream_start_full(st, mLocalDummyProfile, "127.0.0.1", 65000, "127.0.0.1", 65001, 0, 40, nullptr, nullptr,
+	                        playcard, captcard, linphone_core_echo_cancellation_enabled(core));
+""",
+     """	// Abratel (CI only): with use_files the local participant plays the play file (looped), like a call does
+	const char *abrPlayFile = (core->use_files && core->play_file && core->play_file[0]) ? core->play_file : nullptr;
+	audio_stream_start_full(st, mLocalDummyProfile, "127.0.0.1", 65000, "127.0.0.1", 65001, 0, 40, abrPlayFile, nullptr,
+	                        playcard, captcard, linphone_core_echo_cancellation_enabled(core));
+	if (abrPlayFile && st->soundread) {
+		int abrPause = 0;
+		ms_filter_call_method(st->soundread, MS_FILE_PLAYER_LOOP, &abrPause);
+		ms_message("Abratel: local participant of the conference plays the file %s (use_files)", abrPlayFile);
+	}
+"""),
+]
+
 # ABRATEL_SDK_PULAR=2 (so para medir no CI o "antes" do ajuste 2): aplica so o ajuste 1
 import os
 PULAR = os.environ.get("ABRATEL_SDK_PULAR", "")
