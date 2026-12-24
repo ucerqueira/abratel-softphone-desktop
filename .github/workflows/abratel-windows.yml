@@ -1174,8 +1174,8 @@ jobs:
               $r28 = Rect $p; $gE = @()
               foreach ($lw in 120, 1000) {
                 Largura $p $lw
-                $ge = GeoChamada $p 'Mute' 'Hold' 'New call' 'Conference' 'Hang up'
-                $gE += $ge; Shot "28d1-idioma-windows-en-US-em-chamada-largura-$lw" $p
+                $gE += GeoChamada $p 'Mute' 'Hold' 'New call' 'Conference' 'Hang up'
+                Shot "28d1-idioma-windows-en-US-em-chamada-largura-$lw" $p
                 if ($lw -eq 120) { $dvE = Divisores $p @('Contacts', 'History', 'Recordings') }
               }
               [W]::MoveWindow($p.MainWindowHandle, $r28.L, $r28.T, ($r28.R - $r28.L), ($r28.B - $r28.T), $true) | Out-Null; Start-Sleep 3
@@ -1350,6 +1350,8 @@ jobs:
             $h = $p.MainWindowHandle
             "audio do teste: $(LogDoApp 'Abratel: CI audio files')"
             function Gravada($numero, $nome) {
+              # (o arquivo do audio ouvido e aberto em modo de acrescentar: comeca vazio a cada chamada)
+              Remove-Item shots\ci-ouvido.wav -Force -ErrorAction SilentlyContinue
               [W]::SetForegroundWindow($h) | Out-Null; Start-Sleep 1
               [System.Windows.Forms.SendKeys]::SendWait("$numero{ENTER}"); Start-Sleep 9
               Btn $p 'Gravar' 0 0 | Out-Null; $t0 = Get-Date; Start-Sleep 11
