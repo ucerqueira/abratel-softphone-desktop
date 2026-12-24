@@ -84,6 +84,7 @@ CONTATOS_V2 = {"versao": 2, "empresa": "Empresa de Teste", "contatos": [c for c 
 for lista in (CONTATOS, CONTATOS_V2):
     lista["atualizar_seg"] = 60
 primeiro_get = [0.0]
+contatos_lento = [0.0]
 
 
 SENHA_SEMEADA = "SegredoCI123"
@@ -217,9 +218,27 @@ class Contatos(http.server.BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
+        if self.path.startswith("/lento"):
+            # (71) /lento?seg=N: a lista de contatos passa a demorar N segundos e a trazer um contato a mais (Eva Lenta, 949);
+            # seg=0 volta ao normal. Para o teste das sugestoes ao discar (contatos que chegam depois do historico).
+            try:
+                contatos_lento[0] = float(urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("seg", ["0"])[0])
+            except ValueError:
+                contatos_lento[0] = 0.0
+            print(time.strftime("%H:%M:%S"), "CONTATOS: a lista agora demora %.1f s" % contatos_lento[0], flush=True)
+            body = b"ok"
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if not primeiro_get[0]:
             primeiro_get[0] = time.time()
         lista = CONTATOS_V2 if time.time() - primeiro_get[0] >= 120 else CONTATOS
+        if contatos_lento[0] > 0:
+            print(time.strftime("%H:%M:%S"), "HTTP GET", self.path, "-> pedido recebido; a resposta sai em %.1f s" % contatos_lento[0], flush=True)
+            time.sleep(contatos_lento[0])
+            lista = dict(CONTATOS_V2, contatos=CONTATOS_V2["contatos"] + [{"nome": "Eva Lenta", "ramal": "949"}])
         body = json.dumps(lista).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -240,6 +259,7 @@ MODOS = {  # numero discado -> (nome, porta RTP)
     "4005": ("pcmu-2a-chamada", 40008),
     "4006": ("pcmu-3a-chamada", 40010),
     "4910": ("opus+assim", 40012),
+    "4650": ("pcmu-650hz", 40014),  # (71) PCMU com um tom de 650 Hz: participante com "voz" diferente na conferencia gravada
 }
 PADRAO = ("pcmu+tev8000", 40000)
 TECLAS = "0123456789*#ABCD"
@@ -426,6 +446,7 @@ def _ulaw(sample):
 
 import math
 TOM = bytes(_ulaw(int(6000 * math.sin(2 * math.pi * 400 * n / 8000))) for n in range(160))  # 400 Hz, 20 ms
+TOM650 = bytes(_ulaw(int(6000 * math.sin(2 * math.pi * 650 * n / 8000))) for n in range(160))  # 650 Hz, 20 ms (13 ciclos)
 
 
 def rtp_sender(port, st):
@@ -435,7 +456,7 @@ def rtp_sender(port, st):
         dest = st.get("dest")
         sk = RTP_SOCKS.get(port)
         if dest and sk:
-            pkt = bytes([0x80, 0]) + seq.to_bytes(2, "big") + ts.to_bytes(4, "big") + ssrc.to_bytes(4, "big") + TOM
+            pkt = bytes([0x80, 0]) + seq.to_bytes(2, "big") + ts.to_bytes(4, "big") + ssrc.to_bytes(4, "big") + (TOM650 if st.get("modo") == "pcmu-650hz" else TOM)
             try:
                 sk.sendto(pkt, dest)
             except OSError:

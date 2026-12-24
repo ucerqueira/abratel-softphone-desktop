@@ -703,13 +703,13 @@ jobs:
               Check ([bool](UiaFind $p 'Gravações' 'TabItem')) "abas: Gravacoes ao lado do Historico"
               # SOBRE (66, numero 70): so a parte da Abratel: versao, data / commit do build (sem base Linphone, licenca e codigo-fonte)
               Btn $p 'Sobre' 0 0 'MenuItem' | Out-Null; Start-Sleep 3; Shot '6a-sobre' $p
-              $sobreV = UiaHas $p 'Abratel Phone 70'
+              $sobreV = UiaHas $p 'Abratel Phone 71'
               $sobreB = UiaHas $p 'Baseado no Linphone*'
-              Check ([bool]$sobreV -and -not [bool]$sobreB -and [bool](UiaHas $p 'Compilado em *') -and -not [bool](UiaFind $p 'Código-fonte' 'Button')) "sobre: versao 70 e data do build, sem base Linphone e sem codigo-fonte ($sobreV | $sobreB)"
+              Check ([bool]$sobreV -and -not [bool]$sobreB -and [bool](UiaHas $p 'Compilado em *') -and -not [bool](UiaFind $p 'Código-fonte' 'Button')) "sobre: versao 71 e data do build, sem base Linphone e sem codigo-fonte ($sobreV | $sobreB)"
               Btn $p 'Fechar' 0 0 | Out-Null; Start-Sleep 2
               [W]::SetForegroundWindow($h) | Out-Null; Start-Sleep 1
-              if (UiaHas $p 'Abratel Phone 70') { [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1 }
-              Check (-not (UiaHas $p 'Abratel Phone 70')) "sobre: Fechar volta para a tela Discar"
+              if (UiaHas $p 'Abratel Phone 71') { [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1 }
+              Check (-not (UiaHas $p 'Abratel Phone 71')) "sobre: Fechar volta para a tela Discar"
               # LETRAS no campo de discar: procura os contatos pelo nome
               # (a Ana foi ocultada no passo 4e e contatos ocultos ficam fora da busca: procura-se o Bruno, 929)
               [System.Windows.Forms.SendKeys]::SendWait('bru'); Start-Sleep 2; Shot '6b-busca-por-nome-bru' $p
@@ -1345,6 +1345,33 @@ jobs:
             python .github\abratel-wav-tons.py --gerar shots\ci-microfone-1000hz.wav 1000
             $env:ABRATEL_CI_AUDIO_ENTRADA = (Resolve-Path shots\ci-microfone-1000hz.wav).Path
             $env:ABRATEL_CI_AUDIO_SAIDA = Join-Path (Resolve-Path shots).Path 'ci-ouvido.wav'
+            # (71) arquivo de gravacao mais novo que casa com o filtro, escrito depois de $desde; e a medida dele
+            function ArqNovo($filtro, $desde) {
+              return Get-ChildItem "$env:USERPROFILE\Documents" -Recurse -Filter $filtro -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -ge $desde } | Sort-Object LastWriteTime | Select-Object -Last 1
+            }
+            function MedeArq($arq, $nome) {
+              if ($arq) { Copy-Item $arq.FullName "shots\$nome.wav" -Force; return (Wav "shots\$nome.wav") }
+              return @{ txt = 'arquivo da gravacao nao encontrado'; taxa = 0; canais = 0; seg = 0.0; tons = @() }
+            }
+            # tons do arquivo que nao sao nenhum dos esperados (voz acelerada / fora do tom)
+            function TonsFora($w, $bons) { return @($w.tons | Where-Object { $t = $_; @($bons | Where-Object { [Math]::Abs($t - $_) -le 30 }).Count -eq 0 }) -join ',' }
+            # ha quantos segundos o servidor de mentira entregou a lista de contatos pela ultima vez
+            function IdadeDaLista {
+              $l = Select-String -Path shots\sip-fake.log -Pattern '^(\d\d:\d\d:\d\d) HTTP GET .* lista versao' -ErrorAction SilentlyContinue | Select-Object -Last 1
+              if (-not $l) { return -1 }
+              $d = ((Get-Date) - [datetime]::ParseExact($l.Matches[0].Groups[1].Value, 'HH:mm:ss', $null)).TotalSeconds
+              if ($d -lt 0) { $d += 86400 }
+              return [int]$d
+            }
+            function Tops($p, $pattern, $type) { return @(UiaAll $p $pattern $type | ForEach-Object { [int][Math]::Round($_.Current.BoundingRectangle.Y) }) }
+            # linhas da lista de sugestoes (botoes da area da lista, abaixo do cabecalho "Do historico"): nome e posicao
+            function LinhasSug($p) {
+              $h = Tops $p 'Do histórico' 'Text'
+              $y0 = if ($h.Count -ge 1) { $h[0] } else { 0 }
+              $q = Rect $p
+              return @(UiaAll $p '*' 'Button' | ForEach-Object { $b = $_.Current.BoundingRectangle; @{ n = $_.Current.Name; y = [int][Math]::Round($b.Y); h = [int][Math]::Round($b.Height); w = [int][Math]::Round($b.Width) } } |
+                       Where-Object { $_.y -gt $y0 -and $_.h -ge 30 -and $_.h -le 40 -and $_.w -ge ($q.R - $q.L - 60) })
+            }
             $p = Run 'run12' 35
             Remove-Item Env:ABRATEL_CI_AUDIO_ENTRADA, Env:ABRATEL_CI_AUDIO_SAIDA -ErrorAction SilentlyContinue
             $h = $p.MainWindowHandle
@@ -1408,8 +1435,130 @@ jobs:
               Check (@($gf | Where-Object { $_.ok }).Count -eq 4) "layout da conferencia: as linhas dos participantes com a mesma largura e no mesmo lugar, Teclado na largura de Mudo + Espera, tudo alinhado e centrado, nas larguras minima / inicial / 500 / maxima :: $(($gf | ForEach-Object { $_.txt }) -join ' | ')"
               Btn $p 'Desligar todas' 0 0 | Out-Null; Start-Sleep 7
               [W]::MoveWindow($h, $r12.L, $r12.T, ($r12.R - $r12.L), ($r12.B - $r12.T), $true) | Out-Null; Start-Sleep 3
+              # e) 71: GRAVACAO DA CONFERENCIA. Tres vozes diferentes: o "microfone" do app (1000 Hz), a chamada 4910 (400 Hz,
+              #    codec assimetrico: o app envia Opus e recebe G.711) e a chamada 4650 (650 Hz, G.711). O arquivo da conferencia
+              #    tem de ter os TRES tons, cada um na frequencia certa (voz acelerada = outro tom), e a duracao do que foi gravado.
+              $tc0 = Get-Date
+              [W]::SetForegroundWindow($h) | Out-Null; Start-Sleep 1
+              [System.Windows.Forms.SendKeys]::SendWait('4910{ENTER}'); Start-Sleep 10
+              Btn $p 'Conferência' 0 0 | Out-Null; Start-Sleep 2
+              [System.Windows.Forms.SendKeys]::SendWait('4650{ENTER}'); Start-Sleep 15
+              $cg0 = [bool](UiaFind $p 'Gravar' 'Button'); $ci0 = UiaHas $p 'gravando a confer*'
+              Btn $p 'Gravar' 0 0 | Out-Null; $t0c = Get-Date; Start-Sleep 5; Shot '41-conferencia-gravando' $p
+              $ci1 = UiaHas $p 'gravando a confer*'; $cp1 = [bool](UiaFind $p 'Parar gravação' 'Button')
+              Start-Sleep 7
+              # (a conferencia vai para a espera e volta, gravando: o arquivo continua)
+              Btn $p 'Espera' 0 0 | Out-Null; Start-Sleep 5; Shot '41a-conferencia-gravando-em-espera' $p
+              $ci2 = UiaHas $p 'gravando a confer*'
+              Btn $p 'Espera' 0 0 | Out-Null; Start-Sleep 7
+              Btn $p 'Parar gravação' 0 0 | Out-Null; $segC = ((Get-Date) - $t0c).TotalSeconds; Start-Sleep 3; Shot '41b-conferencia-gravacao-parada' $p
+              $ci3 = UiaHas $p 'gravando a confer*'; $cg3 = [bool](UiaFind $p 'Gravar' 'Button')
+              $arqC = ArqNovo '*_conferencia*.wav' $tc0
+              $gC = MedeArq $arqC 'gravacao-conferencia'
+              "SDK: $(LogDoApp 'Abratel: conference recording asked')"
+              "app: $(LogDoApp '\[Abratel\] confer.ncia: grava')"
+              Check ($arqC -and (TemTom $gC 400) -and (TemTom $gC 650) -and (TemTom $gC 1000) -and -not (TonsFora $gC @(400, 650, 1000)) -and [Math]::Abs($gC.seg - $segC) -le 4) "gravacao da conferencia: no arquivo as tres vozes, cada uma no seu tom (nos 1000 Hz, 4910 assimetrico 400 Hz, 4650 G.711 650 Hz), e a duracao do tempo gravado ($([Math]::Round($segC, 1)) s, com a conferencia em espera no meio) :: $(if ($arqC) { $arqC.Name }) $($gC.txt) [tons fora do lugar: '$(TonsFora $gC @(400, 650, 1000))']"
+              Check ($cg0 -and -not $ci0 -and [bool]$ci1 -and $cp1 -and [bool]$ci2 -and -not $ci3 -and $cg3) "gravacao da conferencia: botao Gravar na caixa da conferencia; gravando, aparece o aviso 'gravando a conferencia' e o botao vira Parar gravacao (tambem com a conferencia em espera); parado, o aviso some (antes: gravar=$cg0 aviso='$ci0'; gravando: aviso='$ci1' parar=$cp1; em espera: aviso='$ci2'; parado: aviso='$ci3' gravar=$cg3)"
+              # um participante sai DURANTE a gravacao: o arquivo da conferencia fica inteiro e a gravacao segue na chamada que ficou
+              Btn $p 'Gravar' 0 0 | Out-Null; $t1c = Get-Date; Start-Sleep 9
+              $enc = @(UiaAll $p 'Encerrar esta chamada' 'Button') | Select-Object -First 1
+              if ($enc) { ClickEl $enc }; $t2c = Get-Date; Start-Sleep 12; Shot '41c-conferencia-um-saiu-a-gravacao-segue' $p
+              $restParar = [bool](UiaFind $p 'Parar gravação' 'Button'); $restInd = UiaHas $p 'gravando'
+              "app: $(LogDoApp '\[Abratel\] confer.ncia: terminou com esta chamada')"
+              "app: $(LogDoApp '\[Abratel\] grava..o: segue na chamada')"
+              Start-Sleep 6
+              $segC2 = ((Get-Date) - $t1c).TotalSeconds
+              if (-not (Btn $p 'Desligar' 0 0)) { Btn $p 'Desligar todas' 0 0 | Out-Null }
+              Start-Sleep 7
+              $arqC2 = ArqNovo '*_conferencia*.wav' $t1c
+              $gC2 = MedeArq $arqC2 'gravacao-conferencia-um-saiu'
+              $arqR = @('*_4910*.wav', '*_4650*.wav' | ForEach-Object { ArqNovo $_ $t2c } | Where-Object { $_ } | Sort-Object LastWriteTime) | Select-Object -Last 1
+              $gR = MedeArq $arqR 'gravacao-chamada-que-ficou'
+              Check ($arqC2 -and $arqC -and $arqC2.FullName -ne $arqC.FullName -and $gC2.taxa -ge 8000 -and $gC2.seg -ge 6 -and (TemTom $gC2 1000) -and (TemTom $gC2 400) -and (TemTom $gC2 650) -and -not (TonsFora $gC2 @(400, 650, 1000))) "gravacao da conferencia: um participante sai durante a gravacao e o arquivo fica inteiro, com os tres tons no lugar :: $(if ($arqC2) { $arqC2.Name }) $($gC2.txt) [tons fora do lugar: '$(TonsFora $gC2 @(400, 650, 1000))']"
+              $segueNaChamada = $arqR -and (TemTom $gR 1000) -and ((TemTom $gR 400) -or (TemTom $gR 650)) -and -not (TonsFora $gR @(400, 650, 1000))
+              $segueNaConferencia = $arqC2 -and [Math]::Abs($gC2.seg - $segC2) -le 5
+              Check ($restParar -and ($segueNaChamada -or $segueNaConferencia)) "gravacao: um participante sai e a gravacao segue com a chamada que ficou ate ela ser desligada (botao Parar gravacao=$restParar, aviso='$restInd'; $(if ($segueNaChamada) { 'em arquivo da propria chamada' } elseif ($segueNaConferencia) { 'no mesmo arquivo da conferencia' } else { 'NAO seguiu' }); gravado ate desligar: $([Math]::Round($segC2, 1)) s) :: conferencia: $($gC2.txt) | chamada: $(if ($arqR) { $arqR.Name }) $($gR.txt)"
+              # a aba Gravacoes lista a conferencia
+              Btn $p 'Gravações' 0 0 'TabItem' | Out-Null; Start-Sleep 3; Shot '41d-gravacoes-com-a-conferencia' $p
+              $gravConf = UiaHas $p '??/??/???? ??:?? — Conferência'
+              Check ([bool]$gravConf) "gravacao da conferencia: aparece na aba Gravacoes como 'dd/mm/aaaa HH:MM — Conferencia' ($gravConf)"
+              Btn $p 'Discar' 0 0 'TabItem' | Out-Null; Start-Sleep 2
+              # f) 71: SUGESTOES AO DISCAR. O historico responde primeiro; os contatos vem abaixo; quem esta nos dois aparece uma
+              #    vez so (na linha do historico, com o nome do contato); contato que chega depois (lista da empresa demorando)
+              #    entra no FIM da lista, sem mexer nas linhas que ja estavam na tela.
+              [W]::SetForegroundWindow($h) | Out-Null; Start-Sleep 1
+              [System.Windows.Forms.SendKeys]::SendWait('929{ENTER}'); Start-Sleep 9
+              Btn $p 'Desligar' 0 0 | Out-Null; Start-Sleep 6
+              # (espera a hora em que a ultima busca da lista tem mais de 30 s - ai o app busca de novo ao comecar a digitar -
+              #  e ainda falta para a busca periodica de 60 s; so entao a lista do servidor passa a demorar 8 s)
+              $idade = -1
+              for ($i = 0; $i -lt 110; $i++) {
+                $idade = IdadeDaLista
+                if ($idade -ge 34 -and $idade -le 44) { break }
+                Start-Sleep 1
+              }
+              try { Invoke-WebRequest -UseBasicParsing 'http://127.0.0.1:5067/lento?seg=8' -TimeoutSec 5 | Out-Null } catch { "lento: $_" }
+              [W]::SetForegroundWindow($h) | Out-Null; Start-Sleep 1
+              [System.Windows.Forms.SendKeys]::SendWait('e'); Start-Sleep 3; Shot '42-sugestoes-letra-historico-primeiro' $p
+              $hH = Tops $p 'Do histórico' 'Text'; $hC = Tops $p 'Dos contatos' 'Text'
+              $bru = Tops $p 'Bruno Suporte*' 'Button'; $car = [bool](UiaHas $p 'Carregando contatos*'); $eva0 = Tops $p 'Eva Lenta' 'Button'
+              $antes = LinhasSug $p
+              "sugestoes (letra 'e', lista da empresa com $idade s): historico em y=$($hH -join ','), contatos em y=$($hC -join ','), Bruno em y=$($bru -join ','); linhas: $(($antes | ForEach-Object { "$($_.n)@$($_.y)" }) -join ' | ')"
+              "app: $(LogDoApp '\[Abratel\] sugest.es ao discar: \d')"
+              $abaixo = @($antes | Where-Object { $hC.Count -ge 1 -and $_.y -gt $hC[0] })
+              Check ($hH.Count -eq 1 -and $hC.Count -eq 1 -and $hH[0] -lt $hC[0] -and $bru.Count -eq 1 -and $bru[0] -gt $hH[0] -and $bru[0] -lt $hC[0] -and $abaixo.Count -ge 1) "sugestoes ao discar: historico primeiro e contatos abaixo; quem esta nos dois (929, Bruno) aparece uma vez so, na parte do historico, com o nome do contato (historico y=$($hH -join ','), Bruno y=$($bru -join ','), contatos y=$($hC -join ','), contatos listados=$($abaixo.Count))"
+              Start-Sleep 10; Shot '42a-sugestoes-contato-que-chegou-depois' $p
+              $eva1 = Tops $p 'Eva Lenta' 'Button'; $car1 = [bool](UiaHas $p 'Carregando contatos*'); $depois = LinhasSug $p
+              $mexeu = @($antes | Where-Object { $a = $_; -not ($depois | Where-Object { $_.n -eq $a.n -and $_.y -eq $a.y }) })
+              $ultimo = ($antes | ForEach-Object { $_.y } | Measure-Object -Maximum).Maximum
+              "app: $(LogDoApp '\[Abratel\] sugest.es ao discar: mais')"
+              Check ($car -and $eva0.Count -eq 0 -and $eva1.Count -eq 1 -and -not $car1 -and $mexeu.Count -eq 0 -and $eva1[0] -gt $ultimo) "sugestoes ao discar: a lista da empresa ainda carregando mostra 'Carregando contatos' e o contato que chega depois (Eva Lenta) entra no fim, sem mexer nas linhas que ja estavam (carregando=$car->$car1, Eva antes=$($eva0.Count) depois em y=$($eva1 -join ','), ultima linha de antes y=$ultimo, linhas que mudaram de lugar=$($mexeu.Count))"
+              try { Invoke-WebRequest -UseBasicParsing 'http://127.0.0.1:5067/lento?seg=0' -TimeoutSec 5 | Out-Null } catch { "lento: $_" }
+              [System.Windows.Forms.SendKeys]::SendWait('{BACKSPACE 3}'); Start-Sleep 2
+              # digitos: a lista fica embaixo do botao verde (teclado e botao continuam em uso); clicar na sugestao liga
+              [System.Windows.Forms.SendKeys]::SendWait('49'); Start-Sleep 3; Shot '42b-sugestoes-digitos-embaixo-do-teclado' $p
+              $s49 = @(UiaAll $p '4910' 'Button') | Select-Object -First 1
+              $k5 = Geo $p '5'; $kLigar = Geo $p 'Ligar'; $hH2 = Tops $p 'Do histórico' 'Text'
+              $y49 = if ($s49) { [int][Math]::Round($s49.Current.BoundingRectangle.Y) } else { -1 }
+              $inv0 = @(Select-String -Path shots\sip-fake.log -Pattern 'INVITE sip:4910@' -ErrorAction SilentlyContinue).Count
+              if ($s49) { ClickEl $s49 }; Start-Sleep 9
+              $ligou = [bool](UiaFind $p 'Desligar' 'Button')
+              $inv1 = @(Select-String -Path shots\sip-fake.log -Pattern 'INVITE sip:4910@' -ErrorAction SilentlyContinue).Count
+              Check ($s49 -and $k5 -and $kLigar -and $hH2.Count -eq 1 -and $hH2[0] -ge $kLigar.B -and $y49 -gt $k5.B -and $ligou -and $inv1 -gt $inv0) "sugestoes ao discar: com digitos ('49') o numero do historico (4910) aparece embaixo do botao verde, sem cobrir o teclado, e o clique liga para ele (linha y=$y49, cabecalho y=$($hH2 -join ','), tecla 5 ate y=$(if ($k5) { $k5.B }), botao verde ate y=$(if ($kLigar) { $kLigar.B }), em chamada=$ligou, INVITE 4910: $inv0 -> $inv1)"
+              Btn $p 'Desligar' 0 0 | Out-Null; Start-Sleep 6
             } else { Check $false 'gravacao: o app nao abriu (run12)' }
             Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 3
+            # 12) 71: com "Gravar todas as chamadas" LIGADO a conferencia e gravada sozinha: a chamada comeca gravada (arquivo
+            #     dela), e quando vira conferencia a gravacao passa para o arquivo da conferencia, com todas as vozes.
+            $cfgAntesRec = Get-Content $rc.FullName
+            $cfgRec = @($cfgAntesRec | ForEach-Object { $_ -replace '^automatically_record_calls=.*$', 'automatically_record_calls=1' })
+            if (-not ($cfgRec | Where-Object { $_ -match '^automatically_record_calls=1' })) { $cfgRec = @($cfgAntesRec | ForEach-Object { $_; if ($_ -eq '[ui]') { 'automatically_record_calls=1' } }) }
+            [IO.File]::WriteAllLines($rc.FullName, [string[]]$cfgRec)
+            "gravar todas: $((Select-String -Path $rc.FullName -Pattern 'automatically_record_calls|abratel_record_choice' | ForEach-Object { $_.Line }) -join ' | ')"
+            $env:ABRATEL_CI_AUDIO_ENTRADA = (Resolve-Path shots\ci-microfone-1000hz.wav).Path
+            $env:ABRATEL_CI_AUDIO_SAIDA = Join-Path (Resolve-Path shots).Path 'ci-ouvido.wav'
+            Remove-Item shots\ci-ouvido.wav -Force -ErrorAction SilentlyContinue
+            $p = Run 'run14' 35
+            Remove-Item Env:ABRATEL_CI_AUDIO_ENTRADA, Env:ABRATEL_CI_AUDIO_SAIDA -ErrorAction SilentlyContinue
+            $h = $p.MainWindowHandle
+            if ($h -ne [IntPtr]::Zero) {
+              $ta0 = Get-Date
+              [W]::SetForegroundWindow($h) | Out-Null; Start-Sleep 1
+              [System.Windows.Forms.SendKeys]::SendWait('4004{ENTER}'); Start-Sleep 12
+              $auto1 = [bool](UiaFind $p 'Parar gravação' 'Button'); Shot '43-gravar-todas-chamada-gravando' $p
+              Btn $p 'Conferência' 0 0 | Out-Null; Start-Sleep 2
+              [System.Windows.Forms.SendKeys]::SendWait('4650{ENTER}'); Start-Sleep 16; Shot '43a-gravar-todas-conferencia-gravando-sozinha' $p
+              $autoInd = UiaHas $p 'gravando a confer*'; $autoParar = [bool](UiaFind $p 'Parar gravação' 'Button')
+              Start-Sleep 10
+              Btn $p 'Desligar todas' 0 0 | Out-Null; Start-Sleep 8
+              $arqA = ArqNovo '*_conferencia*.wav' $ta0; $gA = MedeArq $arqA 'gravacao-conferencia-gravar-todas'
+              $arq1 = ArqNovo '*_4004*.wav' $ta0; $g1 = MedeArq $arq1 'gravacao-chamada-antes-da-conferencia'
+              "app: $(LogDoApp '\[Abratel\] confer.ncia: chamada entrou')"
+              Check ($auto1 -and [bool]$autoInd -and $autoParar -and $arqA -and (TemTom $gA 400) -and (TemTom $gA 650) -and (TemTom $gA 1000) -and -not (TonsFora $gA @(400, 650, 1000)) -and $gA.seg -ge 8) "gravar todas as chamadas: a chamada comeca gravada e a conferencia passa a ser gravada sozinha, com as tres vozes no tom certo (chamada gravando=$auto1, aviso da conferencia='$autoInd') :: $(if ($arqA) { $arqA.Name }) $($gA.txt) [tons fora do lugar: '$(TonsFora $gA @(400, 650, 1000))']"
+              Check ($arq1 -and (TemTom $g1 400) -and (TemTom $g1 1000) -and -not (TonsFora $g1 @(400, 1000)) -and $g1.seg -ge 3) "gravar todas as chamadas: o trecho da chamada antes da conferencia ficou no arquivo dela, inteiro :: $(if ($arq1) { $arq1.Name }) $($g1.txt)"
+            } else { Check $false 'gravar todas: o app nao abriu (run14)' }
+            Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 3
+            [IO.File]::WriteAllLines($rc.FullName, [string[]]$cfgAntesRec)
             # 11) 70: quem JA tinha a janela com um tamanho guardado (atualizacao) continua com ele: nada de 10% a mais
             $kw = Get-ChildItem 'HKCU:\Software\abratel-softphone' -Recurse -ErrorAction SilentlyContinue | Where-Object { $_.PSChildName -eq 'abratel-window' } | Select-Object -First 1
             if ($kw) {
@@ -1443,6 +1592,11 @@ jobs:
               Shot 'T1-configuracoes-escuro-na-hora' $null
               "barra de titulo: $(LogDoApp 'Abratel: title bar')"
               FechaConfig; Shot 'T1a-discar-escuro-na-hora' $p
+              # 71: as sugestoes ao discar no tema escuro (so as fotos)
+              [W]::SetForegroundWindow($h) | Out-Null; Start-Sleep 1
+              [System.Windows.Forms.SendKeys]::SendWait('49'); Start-Sleep 3; Shot 'T1b-sugestoes-digitos-escuro' $p
+              [System.Windows.Forms.SendKeys]::SendWait('{BACKSPACE 2}e'); Start-Sleep 3; Shot 'T1c-sugestoes-letra-escuro' $p
+              [System.Windows.Forms.SendKeys]::SendWait('{BACKSPACE 2}'); Start-Sleep 2
               Check ($t1 -match 'tema: escuro \(escolha: Escuro' -and $g1 -eq '2' -and -not $p.HasExited) "tema: Escuro aplica na hora, sem reiniciar, e fica guardado ($t1; guardado=$g1; $(LogDoApp 'Abratel: title bar'))"
             }
             Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 3
@@ -1595,7 +1749,7 @@ jobs:
           $linhas | ForEach-Object { $_ }
           $falhas = @($linhas | Where-Object { $_ -match '^FALHOU' })
           "{0} conferencia(s), {1} falha(s)" -f $linhas.Count, $falhas.Count
-          foreach ($precisa in 'sobre: versao 70', 'gravacoes: aba Gravacoes', 'gravacoes: tocando dentro do app', 'configuracoes: Esc fecha', 'contas: conta da ativacao sem aviso', 'contas: o nome da conta mudou', 'contas: remover pede confirmacao', 'contas: Adicionar conta so aceita', 'suporte: nome e e-mail obrigatorios', 'suporte: Tab e Shift', 'suporte: com o log marcado', 'abas: mesma fonte', 'dica de fixar: aparece', 'atender sozinho: desligado ao abrir', 'conferencia: audio G.711', 'conferencia: chamada que recebe G.711', 'link de ativacao com o app aberto', 'link de ativacao ja usado', 'link de ativacao com o app fechado', 'instalador: Menu Iniciar', 'instalador: atalho na Area de Trabalho', 'chave recusada: Contas mostra', 'conferencia: teclado, Mudo e Espera', 'conferencia: duas chamadas ao mesmo numero', 'instalador: link abratelphone-config', 'DTMF G.711', 'DTMF Opus \+ telephone-event/48000', 'DTMF Opus \+ SO telephone-event/8000 \(PT da oferta\)', 'PT 101', 'SDP: a oferta tem Opus', 'migracao: Opus religado', 'idioma: Windows pt-BR', 'idioma: Windows en-US, com conta', 'janela: reabre do tamanho', 'rediscar:', 'DTMF: a linha Enviado', 'duas chamadas: lista', 'suporte: chamado enviado', 'contatos: sem abratel_contacts_url', 'instalador: depois do instalador silencioso', 'instalador: instalador com telas', 'estado da conta: indicador na tela principal', 'estado da conta: registrado = verde', 'estado da conta: registro recusado', 'estado da conta: senha recusada pelo servidor', 'estado da conta: com varias contas', 'estado da conta: servidor sem responder', 'estado da conta: o servidor volta a aceitar', 'conferencia \(botao\): segundo OCUPADO', 'conferencia \(botao\): segundo NAO ATENDE', 'conferencia \(botao\): o usuario desiste', 'conferencia \(botao\): o segundo ATENDE', 'conferencia \(botao\): contato escolhido', 'conferencia \(botao\): o nome do botao', 'chamadas: nenhum pedido de retomar repetido', 'gravacao \(G.711 nos dois sentidos\)', 'gravacao \(codec assimetrico, app envia Opus', 'gravacao \(codec assimetrico\): duracao', 'audio ouvido na chamada', 'gravacao no player do app', 'layout da chamada: botoes', 'layout da conferencia: as linhas', 'layout da chamada em ingles', 'abas: traco divisor entre as quatro abas, na largura inicial', 'abas: traco divisor entre as quatro abas na largura minima', 'abas: traco divisor entre as abas com o tempo', 'abas: traco divisor entre as abas tambem no tema escuro', 'janela: na primeira abertura fica 10%', 'janela: quem ja tinha um tamanho guardado', 'contatos: na largura minima \(', 'contatos: na largura minima em ingles', "tema: padrao 'Igual ao Windows'", 'tema: Configuracoes tem Tema', 'tema: Escuro aplica na hora', 'tema: a escolha Escuro continua', 'tema: Igual ao Windows acompanha', 'tema: Claro fica claro') {
+          foreach ($precisa in 'sobre: versao 71', 'gravacao da conferencia: no arquivo as tres vozes', 'gravacao da conferencia: botao Gravar', 'gravacao da conferencia: um participante sai', 'gravar todas as chamadas: a chamada comeca gravada', 'sugestoes ao discar: historico primeiro', 'sugestoes ao discar: a lista da empresa', 'sugestoes ao discar: com digitos', 'gravacoes: aba Gravacoes', 'gravacoes: tocando dentro do app', 'configuracoes: Esc fecha', 'contas: conta da ativacao sem aviso', 'contas: o nome da conta mudou', 'contas: remover pede confirmacao', 'contas: Adicionar conta so aceita', 'suporte: nome e e-mail obrigatorios', 'suporte: Tab e Shift', 'suporte: com o log marcado', 'abas: mesma fonte', 'dica de fixar: aparece', 'atender sozinho: desligado ao abrir', 'conferencia: audio G.711', 'conferencia: chamada que recebe G.711', 'link de ativacao com o app aberto', 'link de ativacao ja usado', 'link de ativacao com o app fechado', 'instalador: Menu Iniciar', 'instalador: atalho na Area de Trabalho', 'chave recusada: Contas mostra', 'conferencia: teclado, Mudo e Espera', 'conferencia: duas chamadas ao mesmo numero', 'instalador: link abratelphone-config', 'DTMF G.711', 'DTMF Opus \+ telephone-event/48000', 'DTMF Opus \+ SO telephone-event/8000 \(PT da oferta\)', 'PT 101', 'SDP: a oferta tem Opus', 'migracao: Opus religado', 'idioma: Windows pt-BR', 'idioma: Windows en-US, com conta', 'janela: reabre do tamanho', 'rediscar:', 'DTMF: a linha Enviado', 'duas chamadas: lista', 'suporte: chamado enviado', 'contatos: sem abratel_contacts_url', 'instalador: depois do instalador silencioso', 'instalador: instalador com telas', 'estado da conta: indicador na tela principal', 'estado da conta: registrado = verde', 'estado da conta: registro recusado', 'estado da conta: senha recusada pelo servidor', 'estado da conta: com varias contas', 'estado da conta: servidor sem responder', 'estado da conta: o servidor volta a aceitar', 'conferencia \(botao\): segundo OCUPADO', 'conferencia \(botao\): segundo NAO ATENDE', 'conferencia \(botao\): o usuario desiste', 'conferencia \(botao\): o segundo ATENDE', 'conferencia \(botao\): contato escolhido', 'conferencia \(botao\): o nome do botao', 'chamadas: nenhum pedido de retomar repetido', 'gravacao \(G.711 nos dois sentidos\)', 'gravacao \(codec assimetrico, app envia Opus', 'gravacao \(codec assimetrico\): duracao', 'audio ouvido na chamada', 'gravacao no player do app', 'layout da chamada: botoes', 'layout da conferencia: as linhas', 'layout da chamada em ingles', 'abas: traco divisor entre as quatro abas, na largura inicial', 'abas: traco divisor entre as quatro abas na largura minima', 'abas: traco divisor entre as abas com o tempo', 'abas: traco divisor entre as abas tambem no tema escuro', 'janela: na primeira abertura fica 10%', 'janela: quem ja tinha um tamanho guardado', 'contatos: na largura minima \(', 'contatos: na largura minima em ingles', "tema: padrao 'Igual ao Windows'", 'tema: Configuracoes tem Tema', 'tema: Escuro aplica na hora', 'tema: a escolha Escuro continua', 'tema: Igual ao Windows acompanha', 'tema: Claro fica claro') {
             if (-not ($linhas | Where-Object { $_ -match $precisa })) { $falhas += "nao rodou: $precisa"; "FALTOU a conferencia: $precisa" }
           }
           if ($falhas.Count -gt 0) { throw "conferencias com falha: $($falhas.Count)" }

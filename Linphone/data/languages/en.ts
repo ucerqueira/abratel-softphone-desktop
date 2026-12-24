@@ -10141,6 +10141,22 @@ Round trip: %7 ms</translation>
         <translation>Conference · %1 participants</translation>
     </message>
     <message>
+        <source>abratel_conference_recording</source>
+        <translation>recording the conference</translation>
+    </message>
+    <message>
+        <source>abratel_dial_suggest_history</source>
+        <translation>From history</translation>
+    </message>
+    <message>
+        <source>abratel_dial_suggest_contacts</source>
+        <translation>From contacts</translation>
+    </message>
+    <message>
+        <source>abratel_dial_suggest_loading</source>
+        <translation>Loading contacts…</translation>
+    </message>
+    <message>
         <source>abratel_key_invalid</source>
         <translation>This device has to be activated again through the portal.</translation>
     </message>

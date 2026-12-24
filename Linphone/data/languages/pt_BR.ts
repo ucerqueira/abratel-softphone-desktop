@@ -9147,6 +9147,22 @@ Ida e volta: %7 ms</translation>
         <translation>Conferência · %1 participantes</translation>
     </message>
     <message>
+        <source>abratel_conference_recording</source>
+        <translation>gravando a conferência</translation>
+    </message>
+    <message>
+        <source>abratel_dial_suggest_history</source>
+        <translation>Do histórico</translation>
+    </message>
+    <message>
+        <source>abratel_dial_suggest_contacts</source>
+        <translation>Dos contatos</translation>
+    </message>
+    <message>
+        <source>abratel_dial_suggest_loading</source>
+        <translation>Carregando contatos…</translation>
+    </message>
+    <message>
         <source>abratel_key_invalid</source>
         <translation>Este aparelho precisa ser ativado novamente pelo portal.</translation>
     </message>

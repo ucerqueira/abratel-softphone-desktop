@@ -234,12 +234,37 @@ void CallModel::setCameraEnabled(bool enabled) {
 
 void CallModel::startRecording() {
 	mustBeInLinphoneThread(log().arg(Q_FUNC_INFO));
+	// Abratel 71: a call that is part of our 3-way call has no recorder of its own (the SDK refuses it: "not supported
+	// in conference"). The CONFERENCE is recorded instead: one file with every voice (ours and each participant),
+	// written by the mixer of the conference. Asked by any of its calls; asked again while it runs, nothing changes.
+	auto conference = mMonitor->getConference();
+	if (conference) {
+		// (a recording of this call alone, started before it was joined, ends here: its file is closed)
+		if (mMonitor->getParams() && mMonitor->getParams()->isRecording()) mMonitor->stopRecording();
+		if (!conference->isRecording()) {
+			const QString path = Utils::abratelRecordFile(QStringLiteral("conferencia"));
+			const int result = conference->startRecording(Utils::appStringToCoreString(path));
+			lInfo() << log().arg("Abratel: conference recording asked: result") << result << "recording"
+			        << conference->isRecording() << "file" << path;
+		}
+		emit recordingChanged(mMonitor, conference->isRecording());
+		return;
+	}
 	mMonitor->startRecording();
 	emit recordingChanged(mMonitor, mMonitor->getParams()->isRecording());
 }
 
 void CallModel::stopRecording() {
 	mustBeInLinphoneThread(log().arg(Q_FUNC_INFO));
+	auto conference = mMonitor->getConference();
+	if (conference) {
+		if (conference->isRecording()) {
+			conference->stopRecording();
+			lInfo() << log().arg("Abratel: conference recording stopped");
+		}
+		emit recordingChanged(mMonitor, false);
+		return;
+	}
 	mMonitor->stopRecording();
 	emit recordingChanged(mMonitor, mMonitor->getParams()->isRecording());
 }

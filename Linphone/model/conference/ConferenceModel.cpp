@@ -88,13 +88,18 @@ void ConferenceModel::setMicrophoneMuted(bool isMuted) {
 
 void ConferenceModel::startRecording() {
 	mustBeInLinphoneThread(log().arg(Q_FUNC_INFO));
-	// mMonitor->startRecording(mMonitor->getCurrentParams()->getRecordFile());
-	// emit recordingChanged(mMonitor->getParams()->isRecording());
+	// Abratel 71: the mixer of the conference writes one WAV with every voice (the app asks for it through a call of
+	// the conference: CallModel::startRecording)
+	if (!mMonitor->isRecording())
+		mMonitor->startRecording(
+		    Utils::appStringToCoreString(Utils::abratelRecordFile(QStringLiteral("conferencia"))));
+	emit recordingChanged(mMonitor->isRecording());
 }
 
 void ConferenceModel::stopRecording() {
 	mustBeInLinphoneThread(log().arg(Q_FUNC_INFO));
-	mMonitor->stopRecording();
+	if (mMonitor->isRecording()) mMonitor->stopRecording();
+	emit recordingChanged(mMonitor->isRecording());
 }
 
 void ConferenceModel::setRecordFile(const std::string &path) {

@@ -726,6 +726,8 @@ QVariantList Utils::abratelRecordings() {
 			when = f.lastModified().toString("dd/MM/yyyy HH:mm");
 			destination = f.completeBaseName();
 		}
+		// Abratel 71: the recording of a 3-way call (file "..._conferencia.wav")
+		if (destination == QStringLiteral("conferencia")) destination = QStringLiteral("Confer\u00eancia");
 		m["name"] = f.fileName();
 		m["title"] = destination.isEmpty() ? when : when + QStringLiteral(" \u2014 ") + destination;
 		m["when"] = when;

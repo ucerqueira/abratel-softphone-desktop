@@ -494,6 +494,91 @@ Item {
 		if (confCalls < 2) {
 			confHeld = false
 			confPad = true
+			confRecordWanted = false
+			confRecordSync.stop()
+		}
+	}
+	// --- 71: recording of the 3-way call. A call inside the conference has no recorder of its own (the SDK refuses
+	//     it): the conference itself is recorded by its mixer, one file with every voice (ours and each participant),
+	//     "dd-mm-aaaa_HHhMM_conferencia.wav" on the Gravações tab. It starts by the "Gravar" button of the conference,
+	//     by itself with "Gravar todas as chamadas" and when a call that was being recorded is joined. Every call of
+	//     the conference carries the state (so it survives whoever leaves first); who joins later gets it too. When the
+	//     conference ends with one call still up, that call goes on being recorded (its own file). ---
+	property bool confRecording: false     // the conference is being recorded (any of its calls says so)
+	property bool confRecordWanted: false
+	function setConferenceRecording(on) {
+		confRecordWanted = on
+		confRecordSync.stop()
+		var n = 0
+		for (var i = 0; i < callCards.length; ++i) {
+			var c = callCards[i]
+			if (!c.inConf || c.ended || !c.call || !c.call.core)
+				continue
+			if (on && (!c.recording || !c.confRecAsked)) {
+				c.confRecAsked = true
+				c.call.core.lStartRecording()
+				n++
+			} else if (!on) {
+				c.call.core.lStopRecording()
+				n++
+			}
+		}
+		console.info("[Abratel] conferência: gravação " + (on ? "pedida" : "parada") + " (" + n + " chamada(s) avisada(s))")
+		if (on) {
+			confRecordSync.tries = 0
+			confRecordSync.restart()
+		}
+	}
+	// a card entered / left the conference
+	function conferenceRecordCheck(card) {
+		if (!card || card.ended || !card.call || !card.call.core)
+			return
+		if (card.inConf) {
+			card.wasInConf = true
+			var auto = SettingsCpp.automaticallyRecordCallsEnabled && !SettingsCpp.disableCallRecordings
+			if (card.recording || confRecording || confRecordWanted || auto) {
+				console.info("[Abratel] conferência: chamada entrou; a conferência " + (confRecording ? "já está sendo gravada" : "passa a ser gravada")
+							 + " (chamada gravada=" + card.recording + ", gravar todas=" + auto + ")")
+				confRecordWanted = true
+				confRecordSync.tries = 0
+				confRecordSync.restart()
+			}
+		} else if (card.wasInConf) {
+			card.wasInConf = false
+			card.confRecAsked = false
+			if (card.recording) {
+				// (the file of the conference was closed with it; this call goes on in a file of its own)
+				console.info("[Abratel] conferência: terminou com esta chamada ainda em curso; a gravação segue nela")
+				card.call.core.lStopRecording()
+				card.keepRecording = true
+			}
+		}
+	}
+	Timer {
+		id: confRecordSync
+		property int tries: 0
+		interval: 700
+		repeat: true
+		onTriggered: {
+			if (!mainItem.confRecordWanted || mainItem.confCalls < 2 || ++tries > 12) {
+				if (tries > 12 && mainItem.confRecordWanted && !mainItem.confRecording) {
+					console.info("[Abratel] conferência: a gravação não começou")
+					mainItem.confRecordWanted = false
+				}
+				stop()
+				return
+			}
+			var missing = 0
+			for (var i = 0; i < mainItem.callCards.length; ++i) {
+				var c = mainItem.callCards[i]
+				if (c.inConf && !c.ended && c.running && c.call && c.call.core && (!c.recording || !c.confRecAsked)) {
+					c.confRecAsked = true
+					c.call.core.lStartRecording()
+					missing++
+				}
+			}
+			if (missing === 0 && mainItem.confRecording)
+				stop()
 		}
 	}
 	function conferenceCalls() {
@@ -677,7 +762,7 @@ Item {
 	property int heldCalls: 0      // calls we put on hold
 	property int confCalls: 0      // calls in our 3-way call
 	function updateCalls() {
-		var live = 0, held = 0, conf = 0
+		var live = 0, held = 0, conf = 0, rec = false
 		for (var i = 0; i < callCards.length; ++i) {
 			var c = callCards[i]
 			if (c.ended)
@@ -685,12 +770,16 @@ Item {
 			live++
 			if (c.held)
 				held++
-			if (c.inConf)
+			if (c.inConf) {
 				conf++
+				if (c.recording)
+					rec = true
+			}
 		}
 		liveCalls = live
 		heldCalls = held
 		confCalls = conf
+		confRecording = rec && conf >= 2
 	}
 	function registerCard(card, add) {
 		if (!featMulticall)
@@ -922,7 +1011,174 @@ Item {
 		return t
 	}
 	readonly property bool dialIsSearch: tabs.currentIndex === 0 && /[A-Za-zÀ-ÿ]/.test(numberBox.editText) && numberBox.editText.indexOf("@") < 0
-	property var dialMatches: dialIsSearch ? matchContacts(numberBox.editText) : []
+	// 71: suggestions while the number / name is typed on Discar. The call history answers first (it is in memory):
+	// its rows come at once, newest first, one row per number. The contacts are searched at the same time and their
+	// rows go BELOW the ones of the history (when the list of the company is being downloaded they arrive a moment
+	// later and are added at the end: the rows already on the screen do not move). Who is in both appears once, on
+	// the row of the history, with the name of the contact. Letters: the list covers the keypad (as before);
+	// digits: the list takes the room under the green button, so the keypad and the button stay in use.
+	readonly property bool dialIsNumber: tabs.currentIndex === 0 && !dialIsSearch && numberBox.editText.indexOf("@") < 0
+										 && numberBox.editText.replace(/[^0-9*#]/g, "").length > 0
+	readonly property bool dialSuggesting: dialIsSearch || dialIsNumber
+	onDialSuggestingChanged: {
+		if (!dialSuggesting)
+			return
+		rebuildHistoryItems()
+		if (!contactsLoading && Date.now() - contactsFetchedAt > contactsTabSeconds * 1000)
+			fetchContacts(false, "discagem")
+	}
+	// one entry per number of the call history (newest first), with how many times it appears
+	property var historyItems: []
+	function rebuildHistoryItems() {
+		var out = [], seen = {}
+		var n = Math.min(historyView.count, 300)
+		for (var i = 0; i < n; ++i) {
+			var e = historyView.model.getAt(i)
+			if (!e || !e.core)
+				continue
+			var num = ext(String(UtilsCpp.getUsername(e.core.remoteAddress) || ""))
+			if (num.length === 0)
+				continue
+			var k = normNumber(num)
+			if (k.length === 0)
+				k = num.toLowerCase()
+			if (seen[k]) {
+				seen[k].vezes++
+				continue
+			}
+			var dn = String(e.core.displayName || "")
+			var it = { numero: num, chave: k, apelido: dn.length > 0 && dn.indexOf("@") < 0 && ext(dn) !== num ? ext(dn) : "",
+					   saida: e.core.isOutgoing === true, perdida: e.core.isMissed === true, vezes: 1 }
+			seen[k] = it
+			out.push(it)
+		}
+		historyItems = out
+	}
+	property var dialMatches: dialSuggesting ? dialSuggestions(numberBox.editText) : []
+	function dialSuggestions(text) {
+		var raw = String(text || "").trim()
+		var letters = /[A-Za-zÀ-ÿ]/.test(raw)
+		var q = plain(raw)
+		var qd = raw.replace(/[^0-9*#]/g, "")
+		var qn = qd.replace(/^0+/, "")
+		if (letters ? q.length === 0 : qd.length === 0)
+			return []
+		var seen = {}
+		var first = [], later = []
+		// 1) history: newest first; with digits, the numbers that START with what was typed come before the others
+		for (var i = 0; i < historyItems.length; ++i) {
+			var h = historyItems[i]
+			var nome = contactName(h.numero)
+			if (nome.length === 0)
+				nome = h.apelido
+			var row = { nome: nome, numero: h.numero, origem: "historico", saida: h.saida, perdida: h.perdida }
+			if (letters) {
+				if (nome.length > 0 && plain(nome).indexOf(q) >= 0)
+					first.push(row)
+				else
+					continue
+			} else {
+				var a = h.numero.indexOf(qd), b = qn.length > 0 ? h.chave.indexOf(qn) : -1
+				if (a === 0 || b === 0)
+					first.push(row)
+				else if (a > 0 || b > 0)
+					later.push(row)
+				else
+					continue
+			}
+			seen[h.chave] = true
+		}
+		var out = first.concat(later).slice(0, 12)
+		// 2) contacts (own, of the company, shortcuts), by name; who is already above (same number) is not repeated
+		var found = []
+		var mark = {}
+		var push = function (nome, numero) {
+			nome = String(nome || "")
+			numero = String(numero || "")
+			if (nome.length === 0 || numero.length === 0)
+				return
+			var k = mainItem.normNumber(numero)
+			if (k.length === 0)
+				k = numero.toLowerCase()
+			if (seen[k] || mark[nome + "|" + k])
+				return
+			if (letters) {
+				if (mainItem.plain(nome).indexOf(q) < 0)
+					return
+			} else if (numero.replace(/[^0-9*#]/g, "").indexOf(qd) < 0 && (qn.length === 0 || k.indexOf(qn) < 0))
+				return
+			mark[nome + "|" + k] = true
+			found.push({ nome: nome, numero: numero, origem: "agenda", saida: false, perdida: false })
+		}
+		var both = function (c) {
+			push(c.nome, c.ramal)
+			// (with digits, the phone of the contact is searched too; it is dialled without the punctuation)
+			if (!letters && c.telefone)
+				push(c.nome, String(c.telefone).replace(/[^0-9*#+]/g, ""))
+		}
+		for (var j = 0; j < ownContacts.length; ++j)
+			both(ownContacts[j])
+		for (var m = 0; m < serverContacts.length; ++m)
+			if (hiddenRamais.indexOf(serverContacts[m].ramal) < 0)
+				both(serverContacts[m])
+		for (var s2 = 0; s2 < activeShortcuts.length; ++s2)
+			if (activeShortcuts[s2].tipo === "ligar")
+				push(activeShortcuts[s2].nome, activeShortcuts[s2].numero)
+		found.sort(function (x, y) { return x.nome.localeCompare(y.nome) })
+		return out.concat(found).slice(0, 50)
+	}
+	// The list on the screen. While the text typed is the same, the rows already shown stay where they are: a contact
+	// that arrives later (the list of the company finished downloading) is ADDED AT THE END, a history row only gets
+	// the name of the contact, and nothing jumps under the mouse. Another text typed: the list is made again.
+	ListModel { id: suggestModel }
+	property string suggestQuery: ""
+	onDialMatchesChanged: {
+		var list = dialMatches
+		var q = numberBox.editText.trim()
+		var key = function (r) { return r.origem + "|" + r.numero + (r.origem === "agenda" ? "|" + r.nome : "") }
+		if (q !== suggestQuery || suggestModel.count === 0) {
+			suggestModel.clear()
+			for (var a = 0; a < list.length; ++a)
+				suggestModel.append(list[a])
+			if (list.length > 0) {
+				var nh = list.filter(function (x) { return x.origem === "historico" }).length
+				console.info("[Abratel] sugestões ao discar: " + nh + " do histórico, " + (list.length - nh) + " dos contatos"
+							 + (contactsLoading ? " (lista da empresa ainda carregando)" : ""))
+			}
+		} else {
+			var wanted = {}
+			for (var i = 0; i < list.length; ++i)
+				wanted[key(list[i])] = list[i]
+			var have = {}
+			for (var j = suggestModel.count - 1; j >= 0; --j) {
+				var r = suggestModel.get(j)
+				var k = key(r)
+				if (!wanted[k])
+					suggestModel.remove(j)
+				else {
+					have[k] = true
+					if (r.nome !== wanted[k].nome)
+						suggestModel.setProperty(j, "nome", wanted[k].nome)
+				}
+			}
+			var added = 0
+			for (var n = 0; n < list.length; ++n) {
+				if (have[key(list[n])])
+					continue
+				added++
+				if (list[n].origem === "historico") {
+					var pos = 0
+					while (pos < suggestModel.count && suggestModel.get(pos).origem === "historico")
+						pos++
+					suggestModel.insert(pos, list[n])
+				} else
+					suggestModel.append(list[n])
+			}
+			if (added > 0)
+				console.info("[Abratel] sugestões ao discar: mais " + added + " linha(s) no fim da lista (contatos que chegaram depois)")
+		}
+		suggestQuery = q
+	}
 	// contacts (own, of the company, shortcuts) whose name has the text typed
 	function matchContacts(text) {
 		var q = plain(String(text || "").trim())
@@ -2334,47 +2590,110 @@ Item {
 
 				// ---------- Discar ----------
 				Item {
-					// letters in the number field: the contacts found by name, over the keypad
+					id: dialPage
+					// 71: suggestions for what is typed in the number field: the call history first, the contacts below.
+					// Letters: over the whole keypad. Digits: under the green button (keypad and button stay in use).
 					Rectangle {
 						id: dialSearch
 						objectName: "dialSearchResults"
-						anchors.fill: parent
+						// where the room under the green button starts (follows the size of the window)
+						property real below: {
+							var deps = dialColumn.height + dialColumn.width + dialColumn.x + callKey.y + callKey.height
+									   + (callKey.parent ? callKey.parent.y + callKey.parent.height : 0)
+							return deps >= 0 ? Math.round(callKey.mapToItem(dialPage, 0, callKey.height).y) + 6 : 0
+						}
+						anchors.left: parent.left
+						anchors.right: parent.right
+						anchors.bottom: parent.bottom
+						anchors.top: parent.top
+						anchors.topMargin: mainItem.dialIsSearch ? 0 : Math.max(0, Math.min(below, parent.height - 60))
 						z: 2
-						visible: mainItem.dialIsSearch
+						visible: mainItem.dialIsSearch || (mainItem.dialIsNumber && suggestModel.count > 0)
 						color: DefaultStyle.grey_0
+						Rectangle {
+							anchors.top: parent.top
+							anchors.left: parent.left
+							anchors.right: parent.right
+							height: 1
+							color: mainItem.cLine
+							visible: !mainItem.dialIsSearch
+						}
 						ListView {
 							id: dialSearchList
 							anchors.fill: parent
-							anchors.topMargin: 4
+							anchors.topMargin: mainItem.dialIsSearch ? 4 : 2
 							clip: true
 							boundsBehavior: Flickable.StopAtBounds
-							model: mainItem.dialMatches
+							Control.ScrollBar.vertical: Control.ScrollBar {}
+							model: suggestModel
+							section.property: "origem"
+							section.delegate: Rectangle {
+								id: sectionRow
+								required property string section
+								width: dialSearchList.width
+								height: 18
+								color: DefaultStyle.grey_0
+								Text {
+									anchors.left: parent.left
+									anchors.leftMargin: mainItem.pad
+									anchors.verticalCenter: parent.verticalCenter
+									objectName: "dialSuggestSection"
+									//: "Do histórico" / "Dos contatos"
+									text: sectionRow.section === "historico" ? qsTr("abratel_dial_suggest_history") : qsTr("abratel_dial_suggest_contacts")
+									Accessible.name: text
+									color: mainItem.cMuted
+									font.pixelSize: 10
+									font.weight: 700
+									font.capitalization: Font.AllUppercase
+								}
+							}
 							delegate: Rectangle {
 								id: matchRow
-								required property var modelData
+								required property string nome
+								required property string numero
+								required property string origem
+								required property bool saida
+								required property bool perdida
 								required property int index
+								readonly property bool fromHistory: origem === "historico"
+								readonly property string title: nome.length > 0 ? nome : mainItem.ext(numero)
 								width: dialSearchList.width
 								height: 36
 								color: matchArea.containsMouse ? mainItem.cKey : index % 2 === 1 ? DefaultStyle.grey_100 : "transparent"
 								Accessible.role: Accessible.Button
-								Accessible.name: matchRow.modelData.nome
-								Accessible.onPressAction: mainItem.dial(matchRow.modelData.numero)
+								Accessible.name: matchRow.title
+								Accessible.description: matchRow.fromHistory ? "historico " + matchRow.numero : "agenda " + matchRow.numero
+								Accessible.onPressAction: mainItem.dial(matchRow.numero)
 								MouseArea {
 									id: matchArea
 									anchors.fill: parent
 									hoverEnabled: true
 									cursorShape: Qt.PointingHandCursor
-									onClicked: mainItem.dial(matchRow.modelData.numero)
+									onClicked: mainItem.dial(matchRow.numero)
+								}
+								// history: direction of the last call with this number (as on the Histórico tab)
+								Text {
+									id: matchIcon
+									anchors.left: parent.left
+									anchors.leftMargin: mainItem.pad
+									anchors.verticalCenter: parent.verticalCenter
+									width: matchRow.fromHistory ? 14 : 0
+									visible: matchRow.fromHistory
+									horizontalAlignment: Text.AlignHCenter
+									text: matchRow.saida ? "↗" : "↙"
+									color: matchRow.perdida ? mainItem.cRed : matchRow.saida ? mainItem.cBrand : mainItem.cGreen
+									font.pixelSize: 15
+									font.weight: 700
 								}
 								Column {
-									anchors.left: parent.left
+									anchors.left: matchIcon.right
 									anchors.right: parent.right
-									anchors.leftMargin: mainItem.pad
+									anchors.leftMargin: matchRow.fromHistory ? 6 : 0
 									anchors.rightMargin: mainItem.pad
 									anchors.verticalCenter: parent.verticalCenter
 									Text {
 										width: parent.width
-										text: matchRow.modelData.nome
+										text: matchRow.title
 										color: mainItem.cText
 										font.pixelSize: 13
 										font.weight: 500
@@ -2385,11 +2704,27 @@ Item {
 									}
 									Text {
 										width: parent.width
-										text: matchRow.modelData.numero
+										visible: matchRow.nome.length > 0
+										text: mainItem.ext(matchRow.numero)
 										color: mainItem.cMuted
 										font.pixelSize: 11
 										elide: Text.ElideRight
 									}
+								}
+							}
+							// the list of the company is still being downloaded: its contacts are added when it arrives
+							footer: Item {
+								width: dialSearchList.width
+								height: mainItem.contactsLoading ? 22 : 0
+								visible: mainItem.contactsLoading
+								Text {
+									anchors.centerIn: parent
+									objectName: "dialSuggestLoading"
+									//: "Carregando contatos…"
+									text: qsTr("abratel_dial_suggest_loading")
+									Accessible.name: text
+									color: mainItem.cMuted
+									font.pixelSize: 11
 								}
 							}
 							Text {
@@ -2398,7 +2733,7 @@ Item {
 								width: parent.width - 2 * mainItem.pad
 								horizontalAlignment: Text.AlignHCenter
 								wrapMode: Text.WordWrap
-								visible: dialSearchList.count === 0
+								visible: dialSearchList.count === 0 && mainItem.dialIsSearch && !mainItem.contactsLoading
 								//: "Nenhum contato encontrado"
 								text: qsTr("abratel_dial_no_contact_found")
 								Accessible.name: text
@@ -4384,6 +4719,36 @@ Item {
 									font.weight: 700
 									wrapMode: Text.WordWrap
 								}
+								// 71: shown only while the conference is really being recorded (red, blinking, like on a call)
+								Row {
+									objectName: "conferenceRecordingIndicator"
+									visible: mainItem.confRecording
+									Layout.alignment: Qt.AlignHCenter
+									spacing: 3
+									EffectImage {
+										anchors.verticalCenter: parent.verticalCenter
+										width: 12
+										height: 12
+										imageSource: AppIcons.recordFill
+										colorizationColor: mainItem.cRed
+										fillMode: Image.PreserveAspectFit
+										SequentialAnimation on opacity {
+											running: mainItem.featAnim && mainItem.confRecording
+											loops: Animation.Infinite
+											NumberAnimation { to: 0.25; duration: 600 }
+											NumberAnimation { to: 1; duration: 600 }
+										}
+									}
+									Text {
+										anchors.verticalCenter: parent.verticalCenter
+										//: "gravando a conferência"
+										text: qsTr("abratel_conference_recording")
+										Accessible.name: text
+										color: mainItem.cRed
+										font.pixelSize: 11
+										font.weight: 700
+									}
+								}
 								Text {
 									objectName: "conferenceSentDigits"
 									Layout.fillWidth: true
@@ -4458,6 +4823,21 @@ Item {
 										iconSource: AppIcons.dialer
 										checked: mainItem.confPad
 										onClicked: mainItem.confPad = !mainItem.confPad
+									}
+									// 71: record the conference (every voice in one file); red while recording
+									FlatButton {
+										objectName: "conferenceRecordButton"
+										visible: !SettingsCpp.disableCallRecordings
+										Layout.columnSpan: 2
+										Layout.fillWidth: true
+										Layout.preferredWidth: 1
+										//: "Gravar" / "Parar gravação"
+										label: mainItem.confRecording ? qsTr("abratel_call_record_stop") : qsTr("abratel_call_record")
+										labelSize: 11
+										iconSource: AppIcons.recordFill
+										baseColor: mainItem.confRecording ? mainItem.cRed : DefaultStyle.grey_0
+										labelColor: mainItem.confRecording ? DefaultStyle.grey_0 : mainItem.cRed
+										onClicked: mainItem.setConferenceRecording(!mainItem.confRecording)
 									}
 								}
 								// volume of the speaker during the conference (same control as on the call card)
@@ -4572,13 +4952,43 @@ Item {
 								recordingsTab.refresh()
 							}
 							wasRecording = recording
+							mainItem.updateCalls()
+						}
+						// 71: the conference is what gets recorded while this call is in it (see conferenceRecordCheck)
+						property bool wasInConf: false
+						property bool confRecAsked: false
+						property bool keepRecording: false
+						onInConfChanged: {
+							mainItem.updateCalls()
+							mainItem.conferenceRecordCheck(card)
+						}
+						Timer {
+							// the conference ended and this call stayed: its recording starts again once it is a plain
+							// call in conversation (a few tries: the call may still be on its way out of the conference)
+							property int tries: 0
+							interval: 600
+							repeat: true
+							running: card.keepRecording
+							onRunningChanged: tries = 0
+							onTriggered: {
+								if (card.ended || card.inConf || ++tries > 25) {
+									card.keepRecording = false
+									return
+								}
+								if (card.recording || card.callState !== LinphoneEnums.CallState.StreamsRunning || !card.call.core.recordable)
+									return
+								card.keepRecording = false
+								console.info("[Abratel] gravação: segue na chamada que ficou depois da conferência")
+								card.call.core.lStartRecording()
+							}
 						}
 						property bool autoRecordDone: false
 						function autoRecord() {
 							if (autoRecordDone || callState !== LinphoneEnums.CallState.StreamsRunning || !call || !call.core)
 								return
 							autoRecordDone = true
-							if (SettingsCpp.automaticallyRecordCallsEnabled && !SettingsCpp.disableCallRecordings && !call.core.recording)
+							// (in the conference the recording is the conference's: conferenceRecordCheck)
+							if (SettingsCpp.automaticallyRecordCallsEnabled && !SettingsCpp.disableCallRecordings && !call.core.recording && !inConf)
 								call.core.lStartRecording()
 						}
 						onCallStateChanged: {
