@@ -4908,7 +4908,6 @@ Item {
 						property bool inConf: call && call.core ? call.core.isConference : false
 						property bool compact: mainItem.featMulticall && mainItem.liveCalls > 1 && (held || inConf) && !ended
 						onHeldChanged: mainItem.updateCalls()
-						onInConfChanged: mainItem.updateCalls()
 						onEndedChanged: {
 							mainItem.updateCalls()
 							mainItem.conferenceCheck(card)
