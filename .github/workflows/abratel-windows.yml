@@ -26,7 +26,7 @@ env:
   # Vao para o linphonerc semeado como [abratel] feat_<nome>=0; as conferencias deles viram PULADO.
   ABRATEL_FEATS_OFF: ''
   # '2' = compila SEM o ajuste 2 do SDK (taxa de entrada na conferencia): so para medir o "antes" no teste do tom
-  ABRATEL_SDK_PULAR: ''
+  ABRATEL_SDK_PULAR: '3'
 
 jobs:
   windows:
