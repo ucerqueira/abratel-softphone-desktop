@@ -76,7 +76,7 @@ set(LINPHONEAPP_EXECUTABLE_NAME "abratel-softphone" CACHE STRING "Executable nam
 # Abratel: the version of the app is ONE integer, the same sequence as the Android app (decided 13/12/2026): 65, 66...
 # Windows file / product version = <N>.0.0.0, the screens show "Abratel Phone <N>"; the Linphone base version only
 # appears in "Sobre". Bump it on every build handed to users.
-set(ABRATEL_BUILD "69" CACHE STRING "Abratel version (single integer, shared with Android)")
+set(ABRATEL_BUILD "70" CACHE STRING "Abratel version (single integer, shared with Android)")
 
 # Include application_info.cmake here as the LINPHONEAPP_APPLICATION_NAME variable must be known as it is set to the APPLICATION_NAME variable.
 include(Linphone/application_info.cmake)

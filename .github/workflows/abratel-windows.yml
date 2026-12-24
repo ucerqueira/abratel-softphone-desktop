@@ -434,6 +434,8 @@ jobs:
           function TemaChave {
             $k = Get-ChildItem 'HKCU:\Software\abratel-softphone' -Recurse -ErrorAction SilentlyContinue | Where-Object { $_.GetValueNames() -contains 'themeMode' } | Select-Object -First 1
             if ($k) { return $k.PSPath }
+            $k2 = Get-ChildItem 'HKCU:\Software\abratel-softphone' -Recurse -ErrorAction SilentlyContinue | Where-Object { $_.PSChildName -eq 'abratel' } | Select-Object -First 1
+            if ($k2) { return $k2.PSPath }
             return 'HKCU:\Software\abratel-softphone\abratel-softphone\abratel'
           }
           function TemaGuardado { try { return "$((Get-ItemProperty -Path (TemaChave) -Name themeMode -ErrorAction Stop).themeMode)" } catch { return '(sem valor)' } }
@@ -480,6 +482,8 @@ jobs:
             Btn $p 'Parar gravação' 0 0 | Out-Null; Start-Sleep 2; Btn $p 'Mudo' 0 0 | Out-Null; Start-Sleep 1
             Btn $p 'Nova chamada' 0 0 | Out-Null; Start-Sleep 2; [System.Windows.Forms.SendKeys]::SendWait('4005{ENTER}'); Start-Sleep 9; Shot "$pre-22-duas-chamadas" $p
             Btn $p 'Juntar' 0 0 | Out-Null; Start-Sleep 9; Shot "$pre-23-conferencia-a-tres" $p
+            $rj = Rect $p; Largura $p 1000; Shot "$pre-23a-conferencia-a-tres-janela-na-largura-maxima" $p
+            [W]::MoveWindow($h, $rj.L, $rj.T, ($rj.R - $rj.L), ($rj.B - $rj.T), $true) | Out-Null; Start-Sleep 3
             Btn $p 'Desligar todas' 0 0 | Out-Null; Start-Sleep 7
             if (UiaFind $p 'Desligar' 'Button') { Btn $p 'Desligar' 0 0 | Out-Null; Start-Sleep 5 }
             # chamada chegando (Atender / Recusar)
@@ -505,6 +509,71 @@ jobs:
             Aba 'Discar'; Shot "$pre-31-discar-largura-minima" $p
             [W]::MoveWindow($h, $r.L, $r.T, ($r.R - $r.L), ($r.B - $r.T), $true) | Out-Null; Start-Sleep 3
           }
+          # (70) GEOMETRIA pela acessibilidade: retangulo na tela de um controle do app (ou $null)
+          function Geo($p, $nome, $tipo = 'Button') {
+            $e = @(UiaAll $p $nome $tipo) | Select-Object -First 1
+            if (-not $e) { return $null }
+            $b = $e.Current.BoundingRectangle
+            return @{ L = [int][Math]::Round($b.X); R = [int][Math]::Round($b.X + $b.Width); W = [int][Math]::Round($b.Width); T = [int][Math]::Round($b.Y); B = [int][Math]::Round($b.Y + $b.Height) }
+          }
+          function Largura($p, $w) { $q = Rect $p; [W]::MoveWindow($p.MainWindowHandle, $q.L, $q.T, $w, ($q.B - $q.T), $true) | Out-Null; Start-Sleep 4 }
+          # (70) cartao de UMA chamada: os botoes em duas colunas iguais, alinhados com o Desligar, coluna centrada na janela
+          function GeoChamada($p, $mudo, $espera, $nova, $conf, $desligar) {
+            $q = Rect $p
+            $m = Geo $p $mudo; $e = Geo $p $espera; $n = Geo $p $nova; $c = Geo $p $conf; $d = Geo $p $desligar
+            if (-not ($m -and $e -and $n -and $c -and $d)) { return @{ ok = $false; txt = "janela $($q.R - $q.L) px: botoes nao encontrados" } }
+            $ok = ([Math]::Abs($m.L - $n.L) -le 1) -and ([Math]::Abs($m.L - $d.L) -le 1) -and ([Math]::Abs($e.R - $c.R) -le 1) -and ([Math]::Abs($e.R - $d.R) -le 1) -and
+                  ([Math]::Abs($m.W - $e.W) -le 1) -and ([Math]::Abs($n.W - $c.W) -le 1) -and ([Math]::Abs(($m.L - $q.L) - ($q.R - $e.R)) -le 3) -and ($m.L -gt $q.L) -and ($e.R -lt $q.R)
+            return @{ ok = $ok; txt = "janela $($q.R - $q.L) px: coluna $($d.L - $q.L)..$($d.R - $q.L) ($($d.W) px), botoes $($m.W)+$($e.W) px, margens $($m.L - $q.L)/$($q.R - $e.R)" }
+          }
+          # (70) CONFERENCIA: as linhas dos participantes com a mesma largura e no mesmo lugar, alinhadas com a caixa da
+          # conferencia e com "Desligar todas"; Teclado na largura da linha inteira (Mudo + Espera)
+          function GeoConferencia($p, $mudo, $espera, $teclado, $todas, $encerrar, $nomes) {
+            $q = Rect $p
+            $m = Geo $p $mudo; $e = Geo $p $espera; $t = Geo $p $teclado; $dt = Geo $p $todas
+            $enc = @(UiaAll $p $encerrar 'Button' | ForEach-Object { $b = $_.Current.BoundingRectangle; @{ L = [int][Math]::Round($b.X); R = [int][Math]::Round($b.X + $b.Width) } })
+            $nom = @($nomes | ForEach-Object { Geo $p $_ '' } | Where-Object { $_ })
+            if (-not ($m -and $e -and $t -and $dt) -or $enc.Count -lt 2 -or $nom.Count -lt 2) { return @{ ok = $false; txt = "janela $($q.R - $q.L) px: controles nao encontrados (linhas=$($enc.Count) nomes=$($nom.Count))" } }
+            $ok = ([Math]::Abs($enc[0].R - $enc[1].R) -le 1) -and ([Math]::Abs($nom[0].L - $nom[1].L) -le 1) -and
+                  ([Math]::Abs($m.L - $t.L) -le 1) -and ([Math]::Abs($e.R - $t.R) -le 1) -and ([Math]::Abs($m.W - $e.W) -le 1) -and
+                  ([Math]::Abs($dt.R - $enc[0].R) -le 8) -and ([Math]::Abs(($m.L - $nom[0].L)) -le 12) -and ([Math]::Abs(($e.R - $enc[0].R)) -le 12) -and
+                  ([Math]::Abs(($nom[0].L - $q.L) - ($q.R - $enc[0].R)) -le 10)
+            return @{ ok = $ok; txt = "janela $($q.R - $q.L) px: linhas $($nom[0].L - $q.L)..$($enc[0].R - $q.L) e $($nom[1].L - $q.L)..$($enc[1].R - $q.L), Mudo+Espera $($m.L - $q.L)..$($e.R - $q.L), Teclado $($t.L - $q.L)..$($t.R - $q.L), Desligar todas ate $($dt.R - $q.L)" }
+          }
+          # (70) DIVISORES entre as abas: no encontro de duas abas ha um traco vertical no meio da altura (a cor ali e outra
+          # que a do fundo, medida no alto da mesma coluna). Devolve quantos dos 3 foram vistos na tela.
+          function Divisores($p, $nomesAbas) {
+            $vistos = 0; $det = @()
+            $bmp = New-Object System.Drawing.Bitmap 1, 1
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            foreach ($nome in $nomesAbas) {
+              $t = @(UiaAll $p $nome 'TabItem') | Select-Object -First 1
+              if (-not $t) { $det += "$nome=?"; continue }
+              $b = $t.Current.BoundingRectangle
+              $x = [int][Math]::Round($b.X); $ym = [int]($b.Y + $b.Height / 2) - 1; $ya = [int]($b.Y + 3)
+              $achou = $false
+              foreach ($dx in 0, -1, 1) {
+                $g.CopyFromScreen(($x + $dx), $ym, 0, 0, $bmp.Size); $c1 = $bmp.GetPixel(0, 0)
+                $g.CopyFromScreen(($x + $dx), $ya, 0, 0, $bmp.Size); $c2 = $bmp.GetPixel(0, 0)
+                $dif = [Math]::Abs($c1.R - $c2.R) + [Math]::Abs($c1.G - $c2.G) + [Math]::Abs($c1.B - $c2.B)
+                if ($dif -ge 24) { $achou = $true; break }
+              }
+              if ($achou) { $vistos++ }
+              $det += "$nome=$(if ($achou) { 'sim' } else { 'nao' })"
+            }
+            $g.Dispose(); $bmp.Dispose()
+            return @{ n = $vistos; txt = ($det -join ' ') }
+          }
+          # (70) mede um WAV com o .github\abratel-wav-tons.py: taxa, canais, duracao e tons (Hz)
+          function Wav($arq) {
+            $l = "$(python .github\abratel-wav-tons.py $arq 2>&1 | Select-Object -Last 1)"
+            $r = @{ txt = $l; taxa = 0; canais = 0; seg = 0.0; tons = @() }
+            if ($l -match 'taxa=(\d+) canais=(\d+) duracao=([\d.]+)s') { $r.taxa = [int]$Matches[1]; $r.canais = [int]$Matches[2]; $r.seg = [double]::Parse($Matches[3], [Globalization.CultureInfo]::InvariantCulture) }
+            $r.tons = @([regex]::Matches($l, '(\d+)Hz\(') | ForEach-Object { [int]$_.Groups[1].Value })
+            return $r
+          }
+          function TemTom($w, $hz) { return @($w.tons | Where-Object { [Math]::Abs($_ - $hz) -le 30 }).Count -ge 1 }
+          function TomErrado($w) { return @($w.tons | Where-Object { $_ -gt 1500 -or ($_ -gt 480 -and $_ -lt 900) }) -join ',' }
           function LogDoApp($padrao) {
             $l = Get-ChildItem "$env:LOCALAPPDATA\abratel-softphone" -Recurse -Filter *.log -ErrorAction SilentlyContinue | Sort-Object LastWriteTime |
                  ForEach-Object { Select-String -Path $_.FullName -Pattern $padrao -ErrorAction SilentlyContinue } | Select-Object -Last 1
@@ -574,6 +643,16 @@ jobs:
             if ($r) {
               "janela: $($r.L),$($r.T) - $($r.R),$($r.B)  ($($r.R - $r.L) x $($r.B - $r.T))"
               Check (($r.R - $r.L) -lt 300) "janela: abre mais estreita que antes (6.2.5.8 = 320 + bordas): $($r.R - $r.L) px de largura"
+              # 70: instalacao nova (nenhum tamanho guardado): a tela principal abre 10% mais larga que a minima
+              $lmin = LogDoApp 'janela: largura m'; $lpri = LogDoApp 'janela: primeira abertura'
+              $minC = if ($lmin -match 'largura m\S+ (\d+)') { [int]$Matches[1] } else { 0 }
+              $priC = if ($lpri -match 'largura (\d+) \(10%') { [int]$Matches[1] } else { 0 }
+              $bordas = ($r.R - $r.L) - $priC
+              Check ($minC -gt 0 -and $priC -eq [int][Math]::Round($minC * 1.1) -and $bordas -ge 0 -and $bordas -le 24) "janela: na primeira abertura fica 10% mais larga que a minima (minima $minC, abriu com $priC + $bordas de bordas = $($r.R - $r.L) px; $lpri)"
+              # 70: divisores entre as abas
+              $dv = Divisores $p @('Contatos', 'Histórico', 'Gravações')
+              Shot '3-abas-com-divisores' $p
+              Check ($dv.n -eq 3) "abas: traco divisor entre as quatro abas, na largura inicial ($($dv.txt))"
               $h = $p.MainWindowHandle
               # 68: dica de fixar na barra de tarefas: aparece UMA vez, na primeira tela principal, e some no "Entendi"
               Shot '3a-dica-fixar-na-barra' $p
@@ -622,15 +701,15 @@ jobs:
               Click $xGear $yGear; Start-Sleep 3; Shot '6-menu' $p
               Check (-not (UiaHas $p 'Ajuda') -and (UiaHas $p 'Suporte') -and [bool](UiaFind $p 'Sobre' 'MenuItem') -and -not (UiaFind $p 'Gravações' 'MenuItem')) "menu: sem Ajuda e sem Gravacoes (virou aba), com Suporte e Sobre"
               Check ([bool](UiaFind $p 'Gravações' 'TabItem')) "abas: Gravacoes ao lado do Historico"
-              # SOBRE (66, numero 69): so a parte da Abratel: versao, data / commit do build (sem base Linphone, licenca e codigo-fonte)
+              # SOBRE (66, numero 70): so a parte da Abratel: versao, data / commit do build (sem base Linphone, licenca e codigo-fonte)
               Btn $p 'Sobre' 0 0 'MenuItem' | Out-Null; Start-Sleep 3; Shot '6a-sobre' $p
-              $sobreV = UiaHas $p 'Abratel Phone 69'
+              $sobreV = UiaHas $p 'Abratel Phone 70'
               $sobreB = UiaHas $p 'Baseado no Linphone*'
-              Check ([bool]$sobreV -and -not [bool]$sobreB -and [bool](UiaHas $p 'Compilado em *') -and -not [bool](UiaFind $p 'Código-fonte' 'Button')) "sobre: versao 69 e data do build, sem base Linphone e sem codigo-fonte ($sobreV | $sobreB)"
+              Check ([bool]$sobreV -and -not [bool]$sobreB -and [bool](UiaHas $p 'Compilado em *') -and -not [bool](UiaFind $p 'Código-fonte' 'Button')) "sobre: versao 70 e data do build, sem base Linphone e sem codigo-fonte ($sobreV | $sobreB)"
               Btn $p 'Fechar' 0 0 | Out-Null; Start-Sleep 2
               [W]::SetForegroundWindow($h) | Out-Null; Start-Sleep 1
-              if (UiaHas $p 'Abratel Phone 69') { [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1 }
-              Check (-not (UiaHas $p 'Abratel Phone 69')) "sobre: Fechar volta para a tela Discar"
+              if (UiaHas $p 'Abratel Phone 70') { [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1 }
+              Check (-not (UiaHas $p 'Abratel Phone 70')) "sobre: Fechar volta para a tela Discar"
               # LETRAS no campo de discar: procura os contatos pelo nome
               # (a Ana foi ocultada no passo 4e e contatos ocultos ficam fora da busca: procura-se o Bruno, 929)
               [System.Windows.Forms.SendKeys]::SendWait('bru'); Start-Sleep 2; Shot '6b-busca-por-nome-bru' $p
@@ -999,6 +1078,8 @@ jobs:
               # 68: as quatro abas com UMA fonte so; a janela encolhida ate onde deixa (largura minima) ainda mostra as quatro
               [W]::MoveWindow($p.MainWindowHandle, $r.L, $r.T, 120, ($r.B - $r.T), $true) | Out-Null; Start-Sleep 4
               $rm = Rect $p; Shot '25a-janela-na-largura-minima' $p
+              $dvm = Divisores $p @('Contatos', 'Histórico', 'Gravações')
+              Check ($dvm.n -eq 3) "abas: traco divisor entre as quatro abas na largura minima ($($rm.R - $rm.L) px; $($dvm.txt))"
               # 69: na largura minima o "Atualizar" de Contatos e so o icone (nao corta mais "Atualiz…"); os outros cabem inteiros
               $bAt = UiaFind $p 'Atualizar' 'Button'; $bNovo = UiaFind $p 'Novo contato' 'Button'; $bOc = @(UiaAll $p 'Ocultos (*' 'Button') | Select-Object -First 1
               $larg = if ($bAt) { [int]$bAt.Current.BoundingRectangle.Width } else { -1 }
@@ -1089,11 +1170,30 @@ jobs:
               Click ($r.L + [int]($w * 0.625)) ($r.T + 31 + 60 + 15); Start-Sleep 4; Shot '28c-idioma-windows-en-US-historico' $p
               Click ($r.L + [int]($w * 0.125)) ($r.T + 31 + 60 + 15); Start-Sleep 2
               [System.Windows.Forms.SendKeys]::SendWait('4004{ENTER}'); Start-Sleep 9; Shot '28d-idioma-windows-en-US-em-chamada' $p
+              # 70: geometria da chamada em ingles, na largura minima e na maxima; divisores com "Dial 00:NN"
+              $r28 = Rect $p; $gE = @()
+              foreach ($lw in 120, 1000) {
+                Largura $p $lw
+                $ge = GeoChamada $p 'Mute' 'Hold' 'New call' 'Conference' 'Hang up'
+                $gE += $ge; Shot "28d1-idioma-windows-en-US-em-chamada-largura-$lw" $p
+                if ($lw -eq 120) { $dvE = Divisores $p @('Contacts', 'History', 'Recordings') }
+              }
+              [W]::MoveWindow($p.MainWindowHandle, $r28.L, $r28.T, ($r28.R - $r28.L), ($r28.B - $r28.T), $true) | Out-Null; Start-Sleep 3
+              $cE = LogConta 'texto cortado no bot'
+              Check (@($gE | Where-Object { $_.ok }).Count -eq 2 -and $dvE.n -eq 3) "layout da chamada em ingles: botoes alinhados e coluna centrada na largura minima e na maxima; divisores das abas com o tempo na aba Dial :: $(($gE | ForEach-Object { $_.txt }) -join ' | ') | divisores: $($dvE.txt)"
               Btn $p 'Hang up' 0 0 | Out-Null; Start-Sleep 6
               Click ($r.R - 29) ($r.T + 31 + 26); Start-Sleep 3; Shot '28e-idioma-windows-en-US-menu' $p
               Click ($r.L + [int]($w * 0.6)) ($r.T + 31 + 44 + 20); Start-Sleep 8; Shot '28f-idioma-windows-en-US-configuracoes' $null
             }
             Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 3
+            # 70: o mesmo em ingles no tema ESCURO (so as fotos: Dial e Contacts)
+            TemaGravar 2
+            $p = Run 'run6b' 35
+            Shot '28g-idioma-windows-en-US-discar-tema-escuro' $p
+            $r = Rect $p
+            if ($r) { Btn $p 'Contacts' 0 0 'TabItem' | Out-Null; Start-Sleep 3; Shot '28h-idioma-windows-en-US-contatos-tema-escuro' $p }
+            Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 3
+            TemaGravar 0
             # um idioma que o app nao traz (frances; o app so leva portugues do Brasil e ingles): tem de cair no ingles
             $p = RunIdioma 'run7' 'fr-FR' 'English' 'fr_FR' 35
             Shot '29-idioma-windows-fr-FR-discar-cai-no-ingles' $p
@@ -1140,7 +1240,7 @@ jobs:
               [System.Windows.Forms.SendKeys]::SendWait('.com.br'); Start-Sleep 1
               Btn $p 'Enviar' 0 0 | Out-Null; Start-Sleep 8; Shot '32-suporte-enviado' $p
               $sup = @(Select-String -Path shots\sip-fake.log -Pattern 'SUPORTE recebido' | ForEach-Object { $_.Line }) | Select-Object -Last 1
-              Check ($sup -match "chave=sim" -and $sup -match "plataforma=windows" -and $sup -match 'linphonerc.txt' -and $sup -notmatch 'app\.log' -and $sup -match 'senha_no_config=nao' -and $sup -match 'Teste do formulario' -and $sup -match "email='ci@exemplo.com.br'" -and $sup -match 'versao=69' -and $sup -match 'discados=([1-9]\d*)' -and $sup -match 'contas=[1-9]') "suporte: chamado enviado com chave, e-mail, versao 68, contas, numeros discados e linphonerc sem senha; SEM o log (nao marcado) :: $sup"
+              Check ($sup -match "chave=sim" -and $sup -match "plataforma=windows" -and $sup -match 'linphonerc.txt' -and $sup -notmatch 'app\.log' -and $sup -match 'senha_no_config=nao' -and $sup -match 'Teste do formulario' -and $sup -match "email='ci@exemplo.com.br'" -and $sup -match 'versao=70' -and $sup -match 'discados=([1-9]\d*)' -and $sup -match 'contas=[1-9]') "suporte: chamado enviado com chave, e-mail, versao 68, contas, numeros discados e linphonerc sem senha; SEM o log (nao marcado) :: $sup"
               Check ($sup -match "mensagem='Teste do formulario de suporte pelo CI volta'" -and $sup -match "nome='Teste CI X'" -and $sup -notmatch '\\t') "suporte: Tab e Shift+Tab mudam de campo na mensagem, sem escrever tabulacao :: $sup"
               # 68: com "Enviar tambem o registro (log)" marcado vai o app.log, so o fim (ate ~300 KB por arquivo, 2 arquivos)
               $tick = UiaFind $p 'Enviar também o registro (log)' 'CheckBox'
@@ -1239,6 +1339,88 @@ jobs:
             Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 3
             Registro 'aceitar'
             [IO.File]::WriteAllLines($rc.FullName, [string[]]$cfgOrig)
+            # 10) 70: GRAVACAO e audio ouvido com codec ASSIMETRICO (o app envia Opus, o PABX envia G.711), e a geometria da
+            #     tela da chamada / conferencia em varias larguras. Nesta execucao o "microfone" do app e um arquivo com um tom
+            #     de 1000 Hz e o que iria para o alto-falante vai para outro arquivo (variaveis ABRATEL_CI_AUDIO_*, so no teste).
+            python .github\abratel-wav-tons.py --gerar shots\ci-microfone-1000hz.wav 1000
+            $env:ABRATEL_CI_AUDIO_ENTRADA = (Resolve-Path shots\ci-microfone-1000hz.wav).Path
+            $env:ABRATEL_CI_AUDIO_SAIDA = Join-Path (Resolve-Path shots).Path 'ci-ouvido.wav'
+            $p = Run 'run12' 35
+            Remove-Item Env:ABRATEL_CI_AUDIO_ENTRADA, Env:ABRATEL_CI_AUDIO_SAIDA -ErrorAction SilentlyContinue
+            $h = $p.MainWindowHandle
+            "audio do teste: $(LogDoApp 'Abratel: CI audio files')"
+            function Gravada($numero, $nome) {
+              [W]::SetForegroundWindow($h) | Out-Null; Start-Sleep 1
+              [System.Windows.Forms.SendKeys]::SendWait("$numero{ENTER}"); Start-Sleep 9
+              Btn $p 'Gravar' 0 0 | Out-Null; $t0 = Get-Date; Start-Sleep 11
+              Shot "37-gravando-$nome" $p
+              Btn $p 'Parar gravação' 0 0 | Out-Null; $seg = ((Get-Date) - $t0).TotalSeconds; Start-Sleep 3
+              Btn $p 'Desligar' 0 0 | Out-Null; Start-Sleep 6
+              $arq = Get-ChildItem "$env:USERPROFILE\Documents" -Recurse -Filter "*_$numero.wav" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 1
+              $g = if ($arq) { Copy-Item $arq.FullName "shots\gravacao-$nome.wav" -Force; Wav "shots\gravacao-$nome.wav" } else { @{ txt = 'arquivo da gravacao nao encontrado'; taxa = 0; canais = 0; seg = 0.0; tons = @() } }
+              $o = if (Test-Path shots\ci-ouvido.wav) { Copy-Item shots\ci-ouvido.wav "shots\ouvido-$nome.wav" -Force; Wav "shots\ouvido-$nome.wav" } else { @{ txt = 'arquivo do audio ouvido nao encontrado'; taxa = 0; canais = 0; seg = 0.0; tons = @() } }
+              return @{ g = $g; o = $o; seg = $seg }
+            }
+            if ($h -ne [IntPtr]::Zero) {
+              # a) G.711 nos dois sentidos (4004): controle
+              $s = Gravada '4004' 'g711'
+              Check ((TemTom $s.g 400) -and (TemTom $s.g 1000) -and -not (TomErrado $s.g) -and [Math]::Abs($s.g.seg - $s.seg) -le 3) "gravacao (G.711 nos dois sentidos): no arquivo a voz do outro lado em 400 Hz e a nossa em 1000 Hz, duracao igual ao tempo gravado ($([Math]::Round($s.seg, 1)) s) :: $($s.g.txt)"
+              # b) ASSIMETRICO (4910): o app envia Opus 48 kHz, o servidor envia G.711 8 kHz
+              $a = Gravada '4910' 'assimetrico'
+              "SDK: $(LogDoApp 'Abratel: decoder replaced by .*call recorder')"
+              "SDK: $(LogDoApp 'Abratel: call recorder of stream')"
+              Check ((TemTom $a.g 400) -and (TemTom $a.g 1000) -and -not (TomErrado $a.g)) "gravacao (codec assimetrico, app envia Opus e recebe G.711): no arquivo a voz do outro lado no tom certo, 400 Hz (acelerada = outro tom), e a nossa em 1000 Hz :: $($a.g.txt) [tons fora do lugar: '$(TomErrado $a.g)']"
+              Check ($a.g.taxa -ge 8000 -and [Math]::Abs($a.g.seg - $a.seg) -le 3) "gravacao (codec assimetrico): duracao do arquivo igual ao tempo gravado ($([Math]::Round($a.seg, 1)) s) e cabecalho coerente :: $($a.g.txt)"
+              Check ((TemTom $a.o 400) -and -not (TomErrado $a.o) -and (TemTom $s.o 400) -and -not (TomErrado $s.o)) "audio ouvido na chamada (sem gravar): o tom de 400 Hz que o servidor manda sai em 400 Hz para o alto-falante, com G.711 nos dois sentidos e com codec assimetrico :: g711: $($s.o.txt) | assimetrico: $($a.o.txt)"
+              # c) o player do app toca a gravacao assimetrica no tempo certo (a duracao mostrada e a do arquivo; o tempo anda 1 s por s)
+              Btn $p 'Gravações' 0 0 'TabItem' | Out-Null; Start-Sleep 3
+              $play = @(UiaAll $p 'Tocar' 'Button') | Select-Object -First 1
+              if ($play) { ClickEl $play }; $tp0 = Get-Date; Start-Sleep 5
+              $tx = UiaHas $p '?:?? / ?:??'; $tpSeg = ((Get-Date) - $tp0).TotalSeconds; Shot '38-gravacao-assimetrica-tocando' $p
+              $pos = -1; $dur = -1
+              if ($tx -match '^(\d+):(\d\d) / (\d+):(\d\d)$') { $pos = [int]$Matches[1] * 60 + [int]$Matches[2]; $dur = [int]$Matches[3] * 60 + [int]$Matches[4] }
+              Btn $p 'Pausar' 0 0 | Out-Null; Start-Sleep 1
+              Check ($dur -ge 0 -and [Math]::Abs($dur - $a.g.seg) -le 1.5 -and $pos -ge 2 -and $pos -le ($tpSeg + 1.5)) "gravacao no player do app: duracao mostrada igual a do arquivo e o tempo anda no ritmo certo ($tx depois de $([Math]::Round($tpSeg, 1)) s; arquivo $($a.g.seg) s)"
+              Btn $p 'Discar' 0 0 'TabItem' | Out-Null; Start-Sleep 2
+              # d) GEOMETRIA: uma chamada e depois a conferencia, na largura minima, na inicial, em 500 e na maxima
+              [W]::SetForegroundWindow($h) | Out-Null; Start-Sleep 1
+              $r12 = Rect $p
+              [System.Windows.Forms.SendKeys]::SendWait('4004{ENTER}'); Start-Sleep 9
+              $gc = @(); $dvc = $null
+              foreach ($lw in 120, ($r12.R - $r12.L), 500, 1000) {
+                Largura $p $lw
+                $gc += GeoChamada $p 'Mudo' 'Espera' 'Nova chamada' 'Conferência' 'Desligar'
+                Shot "39-chamada-largura-$lw" $p
+                if ($lw -eq 120) { $dvc = Divisores $p @('Contatos', 'Histórico', 'Gravações') }
+              }
+              Check (@($gc | Where-Object { $_.ok }).Count -eq 4) "layout da chamada: botoes em duas colunas iguais, alinhados com o Desligar, coluna centrada, nas larguras minima / inicial / 500 / maxima :: $(($gc | ForEach-Object { $_.txt }) -join ' | ')"
+              Check ($dvc -and $dvc.n -eq 3) "abas: traco divisor entre as abas com o tempo da chamada na aba Discar, na largura minima ($(if ($dvc) { $dvc.txt }))"
+              Btn $p 'Conferência' 0 0 | Out-Null; Start-Sleep 2
+              [System.Windows.Forms.SendKeys]::SendWait('4005{ENTER}'); Start-Sleep 14
+              $gf = @()
+              foreach ($lw in 120, ($r12.R - $r12.L), 500, 1000) {
+                Largura $p $lw
+                $gf += GeoConferencia $p 'Mudo' 'Espera' 'Teclado' 'Desligar todas' 'Encerrar esta chamada' @('4004', '4005')
+                Shot "40-conferencia-largura-$lw" $p
+              }
+              Check (@($gf | Where-Object { $_.ok }).Count -eq 4) "layout da conferencia: as linhas dos participantes com a mesma largura e no mesmo lugar, Teclado na largura de Mudo + Espera, tudo alinhado e centrado, nas larguras minima / inicial / 500 / maxima :: $(($gf | ForEach-Object { $_.txt }) -join ' | ')"
+              Btn $p 'Desligar todas' 0 0 | Out-Null; Start-Sleep 7
+              [W]::MoveWindow($h, $r12.L, $r12.T, ($r12.R - $r12.L), ($r12.B - $r12.T), $true) | Out-Null; Start-Sleep 3
+            } else { Check $false 'gravacao: o app nao abriu (run12)' }
+            Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 3
+            # 11) 70: quem JA tinha a janela com um tamanho guardado (atualizacao) continua com ele: nada de 10% a mais
+            $kw = Get-ChildItem 'HKCU:\Software\abratel-softphone' -Recurse -ErrorAction SilentlyContinue | Where-Object { $_.PSChildName -eq 'abratel-window' } | Select-Object -First 1
+            if ($kw) {
+              $antesW = (Get-ItemProperty -Path $kw.PSPath).winW
+              Set-ItemProperty -Path $kw.PSPath -Name layoutRev -Value 1 -Type DWord
+              Set-ItemProperty -Path $kw.PSPath -Name winW -Value 300 -Type DWord
+              $p = Run 'run13' 30
+              $r13 = Rect $p
+              $l13 = LogDoApp 'janela: abre com'
+              Check ($r13 -and $l13 -match 'abre com 300 x') "janela: quem ja tinha um tamanho guardado continua com ele depois da atualizacao (guardado 300 -> $l13; janela $(if ($r13) { $r13.R - $r13.L }) px com bordas)"
+              Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 3
+              Set-ItemProperty -Path $kw.PSPath -Name winW -Value $antesW -Type DWord
+            } else { Check $false 'janela: chave abratel-window nao encontrada no registro' }
             # 9) 69: TEMA (Configuracoes > Janela > Tema): Claro / Escuro / Igual ao Windows (padrao). Muda na hora, fica
             #    guardado, e no "Igual ao Windows" acompanha a troca do tema do Windows com o app aberto.
             TemaWindows $false
@@ -1268,6 +1450,8 @@ jobs:
             if ($h -ne [IntPtr]::Zero) {
               $t2 = TemaLog
               Check ($t2 -match 'tema: escuro \(escolha: Escuro') "tema: a escolha Escuro continua depois de fechar e abrir o app, com o Windows claro ($t2)"
+              $dve = Divisores $p @('Contatos', 'Histórico', 'Gravações')
+              Check ($dve.n -eq 3) "abas: traco divisor entre as abas tambem no tema escuro ($($dve.txt))"
               Passeio $p 'T-escuro'
               # IGUAL AO WINDOWS: volta ao claro (Windows claro) na hora; troca-se o tema do Windows com o app aberto
               AbreConfig
@@ -1409,7 +1593,7 @@ jobs:
           $linhas | ForEach-Object { $_ }
           $falhas = @($linhas | Where-Object { $_ -match '^FALHOU' })
           "{0} conferencia(s), {1} falha(s)" -f $linhas.Count, $falhas.Count
-          foreach ($precisa in 'sobre: versao 69', 'gravacoes: aba Gravacoes', 'gravacoes: tocando dentro do app', 'configuracoes: Esc fecha', 'contas: conta da ativacao sem aviso', 'contas: o nome da conta mudou', 'contas: remover pede confirmacao', 'contas: Adicionar conta so aceita', 'suporte: nome e e-mail obrigatorios', 'suporte: Tab e Shift', 'suporte: com o log marcado', 'abas: mesma fonte', 'dica de fixar: aparece', 'atender sozinho: desligado ao abrir', 'conferencia: audio G.711', 'conferencia: chamada que recebe G.711', 'link de ativacao com o app aberto', 'link de ativacao ja usado', 'link de ativacao com o app fechado', 'instalador: Menu Iniciar', 'instalador: atalho na Area de Trabalho', 'chave recusada: Contas mostra', 'conferencia: teclado, Mudo e Espera', 'conferencia: duas chamadas ao mesmo numero', 'instalador: link abratelphone-config', 'DTMF G.711', 'DTMF Opus \+ telephone-event/48000', 'DTMF Opus \+ SO telephone-event/8000 \(PT da oferta\)', 'PT 101', 'SDP: a oferta tem Opus', 'migracao: Opus religado', 'idioma: Windows pt-BR', 'idioma: Windows en-US, com conta', 'janela: reabre do tamanho', 'rediscar:', 'DTMF: a linha Enviado', 'duas chamadas: lista', 'suporte: chamado enviado', 'contatos: sem abratel_contacts_url', 'instalador: depois do instalador silencioso', 'instalador: instalador com telas', 'estado da conta: indicador na tela principal', 'estado da conta: registrado = verde', 'estado da conta: registro recusado', 'estado da conta: senha recusada pelo servidor', 'estado da conta: com varias contas', 'estado da conta: servidor sem responder', 'estado da conta: o servidor volta a aceitar', 'conferencia \(botao\): segundo OCUPADO', 'conferencia \(botao\): segundo NAO ATENDE', 'conferencia \(botao\): o usuario desiste', 'conferencia \(botao\): o segundo ATENDE', 'conferencia \(botao\): contato escolhido', 'conferencia \(botao\): o nome do botao', 'chamadas: nenhum pedido de retomar repetido', 'contatos: na largura minima \(', 'contatos: na largura minima em ingles', "tema: padrao 'Igual ao Windows'", 'tema: Configuracoes tem Tema', 'tema: Escuro aplica na hora', 'tema: a escolha Escuro continua', 'tema: Igual ao Windows acompanha', 'tema: Claro fica claro') {
+          foreach ($precisa in 'sobre: versao 70', 'gravacoes: aba Gravacoes', 'gravacoes: tocando dentro do app', 'configuracoes: Esc fecha', 'contas: conta da ativacao sem aviso', 'contas: o nome da conta mudou', 'contas: remover pede confirmacao', 'contas: Adicionar conta so aceita', 'suporte: nome e e-mail obrigatorios', 'suporte: Tab e Shift', 'suporte: com o log marcado', 'abas: mesma fonte', 'dica de fixar: aparece', 'atender sozinho: desligado ao abrir', 'conferencia: audio G.711', 'conferencia: chamada que recebe G.711', 'link de ativacao com o app aberto', 'link de ativacao ja usado', 'link de ativacao com o app fechado', 'instalador: Menu Iniciar', 'instalador: atalho na Area de Trabalho', 'chave recusada: Contas mostra', 'conferencia: teclado, Mudo e Espera', 'conferencia: duas chamadas ao mesmo numero', 'instalador: link abratelphone-config', 'DTMF G.711', 'DTMF Opus \+ telephone-event/48000', 'DTMF Opus \+ SO telephone-event/8000 \(PT da oferta\)', 'PT 101', 'SDP: a oferta tem Opus', 'migracao: Opus religado', 'idioma: Windows pt-BR', 'idioma: Windows en-US, com conta', 'janela: reabre do tamanho', 'rediscar:', 'DTMF: a linha Enviado', 'duas chamadas: lista', 'suporte: chamado enviado', 'contatos: sem abratel_contacts_url', 'instalador: depois do instalador silencioso', 'instalador: instalador com telas', 'estado da conta: indicador na tela principal', 'estado da conta: registrado = verde', 'estado da conta: registro recusado', 'estado da conta: senha recusada pelo servidor', 'estado da conta: com varias contas', 'estado da conta: servidor sem responder', 'estado da conta: o servidor volta a aceitar', 'conferencia \(botao\): segundo OCUPADO', 'conferencia \(botao\): segundo NAO ATENDE', 'conferencia \(botao\): o usuario desiste', 'conferencia \(botao\): o segundo ATENDE', 'conferencia \(botao\): contato escolhido', 'conferencia \(botao\): o nome do botao', 'chamadas: nenhum pedido de retomar repetido', 'gravacao \(G.711 nos dois sentidos\)', 'gravacao \(codec assimetrico, app envia Opus', 'gravacao \(codec assimetrico\): duracao', 'audio ouvido na chamada', 'gravacao no player do app', 'layout da chamada: botoes', 'layout da conferencia: as linhas', 'layout da chamada em ingles', 'abas: traco divisor entre as quatro abas, na largura inicial', 'abas: traco divisor entre as quatro abas na largura minima', 'abas: traco divisor entre as abas com o tempo', 'abas: traco divisor entre as abas tambem no tema escuro', 'janela: na primeira abertura fica 10%', 'janela: quem ja tinha um tamanho guardado', 'contatos: na largura minima \(', 'contatos: na largura minima em ingles', "tema: padrao 'Igual ao Windows'", 'tema: Configuracoes tem Tema', 'tema: Escuro aplica na hora', 'tema: a escolha Escuro continua', 'tema: Igual ao Windows acompanha', 'tema: Claro fica claro') {
             if (-not ($linhas | Where-Object { $_ -match $precisa })) { $falhas += "nao rodou: $precisa"; "FALTOU a conferencia: $precisa" }
           }
           if ($falhas.Count -gt 0) { throw "conferencias com falha: $($falhas.Count)" }

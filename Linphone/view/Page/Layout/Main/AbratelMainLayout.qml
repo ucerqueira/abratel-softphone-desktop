@@ -1293,7 +1293,14 @@ Item {
 			w.minimumWidth = wanted
 			console.info("[Abratel] janela: largura mínima " + wanted + " (as quatro abas cabem com fonte " + tabs.tabMinFont + ")")
 		}
-		if (w.width < wanted)
+		// 70: the very first time (new installation, no size saved yet) the window opens 10% wider than the minimum;
+		// from then on the size is the one the user leaves
+		if (w.firstWidthPending === true) {
+			w.firstWidthPending = false
+			var first = Math.min(w.maximumWidth, Math.round(wanted * 1.1))
+			console.info("[Abratel] janela: primeira abertura, largura " + first + " (10% acima da mínima " + wanted + ")")
+			w.width = first
+		} else if (w.width < wanted)
 			w.width = wanted
 	}
 	Component.onCompleted: {
@@ -2278,6 +2285,17 @@ Item {
 						// one size for the four tabs (see tabs.tabFont)
 						font.pixelSize: tabs.tabFont
 						font.weight: tab.selected || tab.busy ? 700 : 500
+					}
+					// 70: a thin line between one tab and the next (it takes no room: the labels keep their width)
+					Rectangle {
+						objectName: "tabDivider" + tab.index
+						visible: tab.index > 0
+						anchors.left: parent.left
+						anchors.verticalCenter: parent.verticalCenter
+						anchors.verticalCenterOffset: -1
+						width: 1
+						height: Math.round(parent.height * 0.5)
+						color: DefaultStyle.main2_300
 					}
 					Rectangle {
 						anchors.bottom: parent.bottom
@@ -4318,8 +4336,15 @@ Item {
 				color: DefaultStyle.grey_0
 				ListView {
 					id: callsView
-					anchors.fill: parent
+					objectName: "callsView"
+					// 70: ONE column for the whole call view (the line "N chamadas", the box of the conference and every
+					// call): as wide as the window up to maxContentWidth, centred. The rows used to be placed one by one
+					// (their own x and width), and in a wide window each one ended at a different place.
+					anchors.top: parent.top
+					anchors.bottom: parent.bottom
 					anchors.margins: mainItem.pad
+					anchors.horizontalCenter: parent.horizontalCenter
+					width: Math.max(10, Math.min(parent.width - 2 * mainItem.pad, mainItem.maxContentWidth))
 					spacing: 10
 					clip: true
 					boundsBehavior: Flickable.StopAtBounds
@@ -4423,6 +4448,8 @@ Item {
 									}
 									FlatButton {
 										objectName: "conferenceKeypadButton"
+										// (70: alone on its row: the whole row, not half of it)
+										Layout.columnSpan: 2
 										Layout.fillWidth: true
 										Layout.preferredWidth: 1
 										label: qsTr("abratel_call_keypad")
@@ -4655,8 +4682,7 @@ Item {
 								}
 							}
 						}
-						width: Math.min(callsView.width, mainItem.maxContentWidth)
-						x: Math.round((callsView.width - width) / 2)
+						width: callsView.width
 						height: compact ? 46 : cardLayout.implicitHeight + 20
 						radius: 8
 						color: mainItem.cKey

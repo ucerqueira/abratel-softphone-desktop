@@ -126,6 +126,20 @@ void CoreModel::start() {
 				                     .arg(payloadType->getClockRate());
 		lInfo() << log().arg("Abratel: audio codecs offered, in order: %1").arg(enabledCodecs.join(", "));
 	}
+	// Abratel 70 (automated test only, never set on a user's computer): with these variables in the environment of the
+	// app, the calls take the "microphone" from a WAV file and write what would go to the speaker to another WAV
+	// file, so the CI can measure the audio of each direction (tone in = tone out) without a sound card.
+	{
+		const QByteArray ciIn = qgetenv("ABRATEL_CI_AUDIO_ENTRADA");
+		const QByteArray ciOut = qgetenv("ABRATEL_CI_AUDIO_SAIDA");
+		if (!ciIn.isEmpty() || !ciOut.isEmpty()) {
+			mCore->setUseFiles(true);
+			if (!ciIn.isEmpty()) mCore->setPlayFile(ciIn.toStdString());
+			if (!ciOut.isEmpty()) mCore->setRecordFile(ciOut.toStdString());
+			lWarning() << log().arg("Abratel: CI audio files instead of the sound card: in [%1], out [%2]")
+			                  .arg(QString::fromLocal8Bit(ciIn), QString::fromLocal8Bit(ciOut));
+		}
+	}
 	// Abratel: DTMF is sent by RFC 2833 unless the user chose SIP INFO in Settings (never both, never none)
 	if (mCore->getUseInfoForDtmf() && mCore->getUseRfc2833ForDtmf()) mCore->setUseInfoForDtmf(false);
 	if (!mCore->getUseInfoForDtmf() && !mCore->getUseRfc2833ForDtmf()) mCore->setUseRfc2833ForDtmf(true);

@@ -19,6 +19,15 @@ fim de linha do arquivo (o checkout no Windows pode vir com CRLF).
    b) audiostream.c: quando o decodificador e trocado com a chamada ja na conferencia, o resampler de entrada da
       conferencia e reconfigurado com a taxa do decodificador novo; e, quando o decodificador nao informa a taxa
       (G.729), vale a do tipo de carga recebido, tambem para o resampler da placa de som (chamada sozinha).
+
+3) (70) Gravacao da chamada com a voz do outro lado acelerada ("high speed"), com o mesmo codec assimetrico. O
+   gravador mistura a nossa voz (outbound_mixer) com a do outro lado (recv_tee) num misturador configurado uma vez
+   com a taxa do tipo de carga de ENVIO (Opus, 48 kHz). Quando o decodificador e trocado para G.711 / G.729, o que
+   sai do recv_tee passa a ser 8 kHz mono e continuava sendo lido como 48 kHz: no arquivo a voz do outro lado ficava
+   ~6x mais rapida. Agora ha um resampler entre o recv_tee e o misturador do gravador, e a entrada dele acompanha o
+   decodificador em uso (mediastream.h: campo recorder_resampler; audiostream.c: setup_recorder, montagem /
+   desmonte do grafo, audio_stream_payload_type_changed, audio_stream_free).
+   ABRATEL_SDK_PULAR=3 compila sem este ajuste (para medir o "antes" no CI).
 """
 import sys
 from pathlib import Path
@@ -147,9 +156,95 @@ AJUSTES = [
 			return;"""),
 ]
 
+# 3) (70) gravacao: resampler entre o audio recebido e o misturador do gravador (aplicados depois do ajuste 2b)
+AJUSTES_3 = [
+    ("mediastreamer2/include/mediastreamer2/mediastream.h",
+     """	MSFilter *recv_tee;
+	MSFilter *recorder_mixer;
+""",
+     """	MSFilter *recv_tee;
+	MSFilter *recorder_resampler; /* Abratel: received audio (decoder rate) -> rate of the call recorder */
+	MSFilter *recorder_mixer;
+"""),
+    ("mediastreamer2/src/voip/audiostream.c",
+     """	if (stream->recorder_mixer) ms_filter_destroy(stream->recorder_mixer);
+""",
+     """	if (stream->recorder_mixer) ms_filter_destroy(stream->recorder_mixer);
+	if (stream->recorder_resampler) ms_filter_destroy(stream->recorder_resampler); /* Abratel */
+"""),
+    ("mediastreamer2/src/voip/audiostream.c",
+     """	stream->recv_tee = ms_factory_create_filter(stream->ms.factory, MS_TEE_ID);
+
+	ms_filter_call_method(stream->recorder_mixer, MS_AUDIO_MIXER_ENABLE_CONFERENCE_MODE, &val);
+""",
+     """	stream->recv_tee = ms_factory_create_filter(stream->ms.factory, MS_TEE_ID);
+	/* Abratel: what is received may be at another rate than what is sent (the PBX sends G.711 / G.729 at 8 kHz while
+	 * it receives Opus at 48 kHz). The recorder mixes both directions at the rate of the call (the one sent): the
+	 * received audio goes through this resampler, whose input follows the decoder in use
+	 * (see audio_stream_payload_type_changed()). Same rates: it only passes the audio on. */
+	stream->recorder_resampler = ms_factory_create_filter(stream->ms.factory, MS_RESAMPLE_ID);
+	if (stream->recorder_resampler) {
+		ms_filter_call_method(stream->recorder_resampler, MS_FILTER_SET_SAMPLE_RATE, &sample_rate);
+		ms_filter_call_method(stream->recorder_resampler, MS_FILTER_SET_OUTPUT_SAMPLE_RATE, &sample_rate);
+		ms_filter_call_method(stream->recorder_resampler, MS_FILTER_SET_NCHANNELS, &nchannels);
+		ms_filter_call_method(stream->recorder_resampler, MS_FILTER_SET_OUTPUT_NCHANNELS, &nchannels);
+	}
+
+	ms_filter_call_method(stream->recorder_mixer, MS_AUDIO_MIXER_ENABLE_CONFERENCE_MODE, &val);
+"""),
+    ("mediastreamer2/src/voip/audiostream.c",
+     """		ms_filter_link(stream->recv_tee, 1, stream->recorder_mixer, 1);
+""",
+     """		if (stream->recorder_resampler) { /* Abratel */
+			ms_filter_link(stream->recv_tee, 1, stream->recorder_resampler, 0);
+			ms_filter_link(stream->recorder_resampler, 0, stream->recorder_mixer, 1);
+			ms_message("Abratel: call recorder of stream %p: received audio goes through a resampler (%i Hz, %i ch)",
+			           stream, sample_rate, nchannels);
+		} else ms_filter_link(stream->recv_tee, 1, stream->recorder_mixer, 1);
+"""),
+    ("mediastreamer2/src/voip/audiostream.c",
+     """				ms_filter_unlink(stream->recv_tee, 1, stream->recorder_mixer, 1);
+""",
+     """				if (stream->recorder_resampler) { /* Abratel */
+					ms_filter_unlink(stream->recv_tee, 1, stream->recorder_resampler, 0);
+					ms_filter_unlink(stream->recorder_resampler, 0, stream->recorder_mixer, 1);
+				} else ms_filter_unlink(stream->recv_tee, 1, stream->recorder_mixer, 1);
+"""),
+    ("mediastreamer2/src/voip/audiostream.c",
+     """					abr_f = (abr_f->desc->noutputs > 0 && abr_f->outputs && abr_f->outputs[0])
+					            ? abr_f->outputs[0]->next.filter
+					            : NULL;
+				}
+			}
+""",
+     """					abr_f = (abr_f->desc->noutputs > 0 && abr_f->outputs && abr_f->outputs[0])
+					            ? abr_f->outputs[0]->next.filter
+					            : NULL;
+				}
+				/* Abratel (70): the call recorder reads the received audio at the rate of the new decoder */
+				if (stream->recorder_resampler && abr_rate > 0) {
+					int abr_ch = 0;
+					if (!ms_filter_has_method(stream->ms.decoder, MS_FILTER_GET_NCHANNELS) ||
+					    ms_filter_call_method(stream->ms.decoder, MS_FILTER_GET_NCHANNELS, &abr_ch) != 0 || abr_ch <= 0)
+						abr_ch = pt->channels > 0 ? pt->channels : 1;
+					ms_filter_call_method(stream->recorder_resampler, MS_FILTER_SET_SAMPLE_RATE, &abr_rate);
+					ms_filter_call_method(stream->recorder_resampler, MS_FILTER_SET_NCHANNELS, &abr_ch);
+					ms_message("Abratel: decoder replaced by %s: call recorder now reads the received audio at %i Hz, "
+					           "%i channel(s) (recorded at %i Hz, %i channel(s))",
+					           pt->mime_type, abr_rate, abr_ch, stream->sample_rate, stream->nchannels);
+				}
+			}
+"""),
+]
+
 # ABRATEL_SDK_PULAR=2 (so para medir no CI o "antes" do ajuste 2): aplica so o ajuste 1
 import os
-PULAR_2 = os.environ.get("ABRATEL_SDK_PULAR", "") == "2"
+PULAR = os.environ.get("ABRATEL_SDK_PULAR", "")
+PULAR_2 = PULAR == "2"
+if PULAR in ("2", "3"):
+    print("PULADO (ABRATEL_SDK_PULAR=%s): ajuste 3 (gravacao), %d trechos" % (PULAR, len(AJUSTES_3)))
+else:
+    AJUSTES = AJUSTES + AJUSTES_3
 erros = 0
 for rel, antes, depois in AJUSTES:
     if PULAR_2 and rel.startswith("mediastreamer2/"):

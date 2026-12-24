@@ -33,10 +33,14 @@ AbstractWindow {
         property int winY: -1
         property int winW: 224
         property int winH: 520
-        property int layoutRev: 0 // 1 = 6.2.5.9 (narrower window)
+        property int layoutRev: 0 // 1 = 6.2.5.9 (narrower window); 2 = 70 (first width decided)
+        property bool firstWidth: false // 70: new installation, the main screen has not opened yet (it opens 10% wider)
         property bool placed: false // winX / winY are a real position (they may be negative: monitor on the left)
     }
     property bool geometryReady: false
+    // 70: see applyMinWidth in AbratelMainLayout (kept in the settings until the main screen has used it)
+    property bool firstWidthPending: windowStore.firstWidth
+    onFirstWidthPendingChanged: if (!firstWidthPending && windowStore.firstWidth) windowStore.firstWidth = false
     // > 0 while the window is taller than the user left it only because of the call card: that height is temporary,
     // it is not saved, and the user's height (this value) comes back when the call ends
     property int heightBeforeCall: 0
@@ -69,7 +73,10 @@ AbstractWindow {
         if (windowStore.layoutRev < 1) {
             if (windowStore.winW === 320) windowStore.winW = 224
             windowStore.layoutRev = 1
+            // 70: nothing saved at all = a new installation: the main screen opens 10% wider than its minimum, once
+            if (!windowStore.placed && windowStore.winX < 0 && windowStore.winW === 224) windowStore.firstWidth = true
         }
+        if (windowStore.layoutRev < 2) windowStore.layoutRev = 2
         width = Math.max(minimumWidth, Math.min(maximumWidth, windowStore.winW))
         height = Math.max(minimumHeight, Math.min(maximumHeight, Math.max(200, Screen.desktopAvailableHeight - 40), windowStore.winH))
         var known = (windowStore.placed || (windowStore.winX >= 0 && windowStore.winY >= 0))
